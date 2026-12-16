@@ -242,3 +242,185 @@ pub fn run(full: bool) -> io::Result<String> {
     }
     Ok(csv)
 }
+#[path = "nt.rs"]
+mod nt;
+
+#[derive(Clone, Copy)]
+enum Backend {
+    Standard,
+    Win32,
+    Batch(usize, usize),
+}
+
+impl Backend {
+    fn walk(self, root: &Path, mut visit: impl FnMut(Item) -> bool) -> io::Result<()> {
+        match self {
+            Self::Win32 => native(root, "*", 0, visit),
+            Self::Batch(first, rest) => nt::walk(root, first, rest, visit),
+            Self::Standard => {
+                for e in scan(root, Detail::Sizes)? {
+                    let e = e?;
+                    if !visit((e.name, e.kind, e.bytes)) {
+                        break;
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+// Use the same grouping and path strategy for Win32 and the NT experiment.
+fn batch_listing(backend: Backend, root: &Path) -> io::Result<Vec<Entry>> {
+    if matches!(backend, Backend::Standard) {
+        return list(root);
+    }
+    let mut entries = Vec::new();
+    let mut directories = Vec::new();
+    backend.walk(root, |(name, kind, bytes)| {
+        let group = if kind == Kind::Directory {
+            &mut directories
+        } else {
+            &mut entries
+        };
+        group.push(Entry {
+            path: name.into(),
+            kind,
+            bytes,
+        });
+        true
+    })?;
+    directories.sort_unstable_by(|a, b| a.path.as_os_str().cmp(b.path.as_os_str()));
+    entries.sort_unstable_by(|a, b| {
+        a.kind
+            .cmp(&b.kind)
+            .then_with(|| a.path.as_os_str().cmp(b.path.as_os_str()))
+    });
+    let count = directories.len();
+    entries.extend(directories);
+    entries.rotate_right(count);
+    for entry in &mut entries {
+        let mut path = std::path::PathBuf::with_capacity(
+            root.as_os_str().len() + entry.path.as_os_str().len() + 1,
+        );
+        path.push(root);
+        path.push(&entry.path);
+        entry.path = path;
+    }
+    Ok(entries)
+}
+
+fn series<T, const N: usize>(
+    csv: &mut String,
+    n: usize,
+    label: &str,
+    modes: [(&str, Backend); N],
+    work: impl Fn(Backend) -> io::Result<T>,
+    check: impl Fn(&T),
+) -> io::Result<()> {
+    let mut samples = [[0u128; 31]; N];
+    for round in 0..32 {
+        for j in 0..N {
+            let id = (round + j) % N;
+            let start = Instant::now();
+            let value = black_box(work(modes[id].1)?);
+            let elapsed = start.elapsed().as_nanos();
+            check(&value);
+            drop(value);
+            if round > 0 {
+                samples[id][round - 1] = elapsed;
+            }
+        }
+    }
+    let control = modes
+        .iter()
+        .position(|(_, backend)| matches!(backend, Backend::Win32))
+        .unwrap();
+    for (i, (key, _)) in modes.iter().enumerate() {
+        let change = paired_change(&samples[control], &samples[i])?;
+        let mut row = samples[i];
+        row.sort_unstable();
+        writeln!(csv, "{label}_{key},{n},{},{},{change:.3}", row[15], row[29]).unwrap();
+    }
+    Ok(())
+}
+
+pub fn batches(full: bool) -> io::Result<String> {
+    use Backend::*;
+    const MODES: [(&str, Backend); 10] = [
+        ("ira", Standard),
+        ("win", Win32),
+        ("nt4", Batch(4096, 4096)),
+        ("nt16", Batch(16384, 16384)),
+        ("nt64", Batch(65536, 65536)),
+        ("adaptive", Batch(4096, 65536)),
+        ("nt8", Batch(8192, 8192)),
+        ("nt32", Batch(32768, 32768)),
+        ("fast", Batch(4096, 16384)),
+        ("split32", Batch(4096, 32768)),
+    ];
+    let mut csv = String::from("case,n,median_ns,p95_ns,vs_win_pct\n");
+    let sizes: &[usize] = if full { &[10_000, 100_000] } else { &[100] };
+    for &n in sizes {
+        let mut fixture = Fixture::new(n)?;
+        let root = &fixture.root;
+        let mut expected = Vec::new();
+        Standard.walk(root, |item| {
+            expected.push(item);
+            true
+        })?;
+        expected.sort_unstable();
+        assert_eq!(expected.len(), n);
+        for (_, mode) in MODES {
+            let mut rows = Vec::new();
+            mode.walk(root, |item| {
+                rows.push(item);
+                true
+            })?;
+            rows.sort_unstable();
+            assert_eq!(rows, expected);
+        }
+        drop(expected);
+        for (label, limit) in [("first", 1), ("sizes", usize::MAX)] {
+            series(
+                &mut csv,
+                n,
+                label,
+                MODES,
+                |backend| {
+                    let mut count = 0;
+                    backend.walk(root, |item| {
+                        black_box(item);
+                        count += 1;
+                        count < limit
+                    })?;
+                    Ok(count)
+                },
+                |&count| assert_eq!(count, n.min(limit)),
+            )?;
+        }
+        let listings = [MODES[0], MODES[1], MODES[3], MODES[7], MODES[8], MODES[9]];
+        let reference = list(root)?;
+        for (_, backend) in listings {
+            let result = batch_listing(backend, root)?;
+            assert_eq!(result.len(), n);
+            for (a, b) in reference.iter().zip(result) {
+                assert_eq!(
+                    (a.path.as_os_str(), a.kind, a.bytes),
+                    (b.path.as_os_str(), b.kind, b.bytes)
+                );
+            }
+        }
+        drop(reference);
+        series(
+            &mut csv,
+            n,
+            "list",
+            listings,
+            |backend| batch_listing(backend, root),
+            |v| assert_eq!(v.len(), n),
+        )?;
+        fixture.clean()?;
+    }
+    Ok(csv)
+}

@@ -5,10 +5,10 @@ enlaces simbólicos pendiente por permisos. Consultar Git para cambios locales.
 
 ## Resultados y decisiones
 
-- Se conserva el escáner estándar. La reserva de capacidad y la agrupación
-  redujeron tiempo y memoria con 100.000 entradas, con regresión temporal
-  en 10.000. El listado de 100.000 quedó cerca de Win32 (60,59 frente a
-  60,20 ms de mediana). Win32 gana en enumeración sin ordenar.
+- Se conserva el escáner estándar en producción. En el [experimento NT](benchmarks/README.md)
+  con 100.000 entradas, pasar de 4 a 32 KiB redujo el listado a 43,67 ms
+  frente a 58,76 ms de Win32 y 63,89 ms del motor actual en la confirmación.
+  Los cuatro CSV están versionados. El prototipo rechaza puntos de reanálisis.
 - El índice volátil alcanzó 88,75 bytes por entrada y 3,6 µs de mediana
   hasta el primer acierto exacto con un millón de entradas. El sondeo
   reconstruye la vista completa. No se midieron MFT, USN ni caché fría.
@@ -19,13 +19,14 @@ enlaces simbólicos pendiente por permisos. Consultar Git para cambios locales.
 
 ## Verificación y siguiente paso
 
-Formato, Clippy, cargo doc, 33 pruebas ordinarias y 31 con todas las
-características, benchmarks rápidos, ejemplo release, diagnóstico rápido
+Formato, Clippy, cargo doc, 37 pruebas ordinarias y 35 con todas las
+características, benchmarks rápidos, ejemplo release, cuatro series NT
 y series completas de Windows, escala, tiempos y asignaciones de rutas.
 Ver benchmarks/README.md y benchmarks/2026-12-16/. Se verificaron ACL,
 uniones NTFS, 128 cancelaciones, recuperación del índice y conflictos.
 
 Ejecutar `cargo test --test scan dangling_link_is_not_followed -- --ignored`
 en un entorno que permita crear enlaces simbólicos. Aquí falló con el error
-1314. Después repetir la comparación Win32 en árboles con otra distribución
-de nombres, tamaños y proporción de directorios antes de cambiar el backend.
+1314. Siguiente paso: validar el candidato de 4 a 32 KiB ante enlaces,
+errores parciales, filtros y cancelación. Repetir con otra distribución de
+nombres y tipos de entrada antes de cambiar el recorrido predeterminado.

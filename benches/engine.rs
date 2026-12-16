@@ -71,7 +71,7 @@ fn main() -> io::Result<()> {
     let mode = std::env::args().nth(1).unwrap_or_default();
     if matches!(
         mode.as_str(),
-        "--scale" | "--diagnose" | "--windows" | "--paths"
+        "--scale" | "--diagnose" | "--windows" | "--paths" | "--batches"
     ) {
         let flags: Vec<_> = std::env::args()
             .skip(2)
@@ -90,6 +90,8 @@ fn main() -> io::Result<()> {
             "--diagnose" => diagnose::run(full)?,
             #[cfg(all(windows, not(feature = "profile-memory")))]
             "--windows" => windows::run(full)?,
+            #[cfg(all(windows, not(feature = "profile-memory")))]
+            "--batches" => windows::batches(full)?,
             _ => {
                 return Err(io::Error::other(
                     "Unsupported mode for this platform or feature set",

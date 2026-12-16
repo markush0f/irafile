@@ -149,6 +149,16 @@ Evaluaremos la enumeración nativa para directorios, la MFT para indexación
 masiva y el USN Journal para cambios incrementales por separado. Su adopción
 dependerá de la cobertura, los permisos y las mediciones de cada caso.
 
+## Experimento de enumeración NT
+
+El banco de Windows usa funciones adicionales de `windows-sys` solo en
+desarrollo para leer lotes de registros `FILE_DIRECTORY_INFORMATION`.
+Un archivo de directorio síncrono delimita la vida del recorrido.
+Se validan tamaño, alineación y desplazamientos antes de leer los nombres
+UTF-16. Los datos de prueba excluyen puntos de reanálisis. El experimento
+rechaza esos registros y no sustituye al iterador público, que admite
+enlaces, filtrado y errores parciales.
+
 ## Criterio para optimizar
 
 Primero comprobar que ambas implementaciones entregan los mismos datos

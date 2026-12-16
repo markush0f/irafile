@@ -5,6 +5,73 @@ Medición del 16 de diciembre de 2026 con el motor de `158fcc5` y el
 Intel Core i5-12400F, SSD NVMe, volumen C con NTFS, Rust 1.94.1 y perfil
 optimizado de Cargo. Las pruebas tienen calentamiento. No medimos caché fría.
 
+## Experimento NT por lotes
+
+```powershell
+cargo bench --bench engine -- --batches
+cargo bench --bench engine -- --batches --full
+```
+
+La prueba rápida usa 100 entradas y la completa 10.000 y 100.000 en
+directorios locales NTFS. Se alterna el orden de las variantes en 31
+rondas después del calentamiento. La referencia `win` usa
+`FindFirstFileExW` sin lectura ampliada. `ira` identifica el motor actual.
+Las variantes `nt4` a `nt64` llaman a
+[`NtQueryDirectoryFile`](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntquerydirectoryfile)
+con búferes de 4 a 64 KiB. `adaptive` empieza en 4 KiB y pasa a 64 KiB.
+`fast` empieza en 4 KiB y pasa a 16 KiB. `split32` pasa de 4 a 32 KiB.
+Solo se amplía al pedir otro lote.
+
+Todos los recorridos entregan nombre nativo, tipo y tamaño. Se comprueba
+el conjunto de entradas antes de cronometrar. `first` incluye el cierre,
+`sizes` consume todo sin ordenar y `list` construye rutas y ordena.
+En `list` se validan también las rutas nativas y el orden exacto. Se usa
+la misma agrupación y reserva de rutas en todas las variantes, a diferencia
+del control Win32 de `--windows`. Comparar dentro de una misma serie.
+La columna `vs_win_pct` calcula la mediana de la variación de cada opción
+respecto a Win32 en la misma ronda. Un valor negativo favorece a la opción.
+Los CSV de este modo se guardan con el sufijo `-batches.csv`.
+
+### Evolución de la prueba
+
+Se usaron directorios temporales estables por tamaño, con la mezcla de
+nombres y tipos indicada en el método general. Todas las series de lotes
+se ejecutaron el 16 de diciembre sobre `86e555b` con cambios locales.
+Las variantes se añadieron según los resultados. Solo los dos últimos
+CSV comparten exactamente las mismas filas.
+
+1. La [primera serie](2026-12-16/batches-initial.csv) comparó 4, 16 y
+   64 KiB y la transición de 4 a 64 KiB. Con 100.000 entradas, 16 KiB
+   redujo la mediana del recorrido a 27,73 ms frente a 40,73 ms de Win32.
+   El búfer de 64 KiB empeoró la primera respuesta hasta 0,208 ms.
+2. La [serie ampliada](2026-12-16/batches-expanded.csv) incorporó 8 y
+   32 KiB, el paso de 4 a 16 KiB y el listado ordenado. Con 32 KiB
+   fijos se recorrieron 100.000 entradas en 25,68 ms de mediana, pero
+   la primera entrada tardó 64,3 µs frente a los 35,9 µs de Win32.
+3. La [tercera serie](2026-12-16/batches-split.csv) incorporó el paso
+   de 4 a 32 KiB y midió también la ordenación con ambos modos de 32 KiB.
+   El listado de 100.000 entradas pasó de 57,74 ms con Win32 a 44,07 ms
+   con el cambio de tamaño. El p95 pasó de 78,29 a 62,86 ms. Con 10.000
+   entradas las medianas fueron 7,42 y 5,18 ms, respectivamente.
+
+4. La [confirmación](2026-12-16/batches-confirm.csv) repitió las mismas
+   variantes. Medianas y p95 en ms con 100.000 entradas:
+
+| Operación | IraFiles actual | Win32 | NT de 4 a 32 KiB |
+|---|---:|---:|---:|
+| Primera entrada | 0,0360 / 0,0478 | 0,0356 / 0,0476 | 0,0307 / 0,0413 |
+| Recorrido con tamaños | 47,025 / 53,769 | 39,847 / 45,535 | 27,482 / 32,590 |
+| Listado ordenado | 63,890 / 81,286 | 58,763 / 69,739 | 43,670 / 50,549 |
+
+Con 10.000 entradas el listado adaptado tardó 4,189 ms frente a 5,534 ms
+de Win32. Para 100.000, la reducción mediana por pareja del listado frente
+a Win32 fue del 24,23 % y del 25,24 % en las dos últimas series.
+El búfer fijo de 32 KiB tuvo menor mediana de recorrido sin ordenar en
+la confirmación (26,160 ms), pero tardó 62,8 µs en la primera entrada.
+Conviene evaluar el cambio de tamaño en el iterador antes de integrarlo.
+Los resultados no cubren unidades de red, carpetas con enlaces, caché
+fría ni una comparación con el Explorador de archivos.
+
 ## Comparación con Windows y escala del índice
 
 Las siguientes variantes usan 100 entradas si se omite `--full`. La prueba

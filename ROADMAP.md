@@ -84,8 +84,11 @@ de árboles y atributos de seguridad.
 La fase 6 incluye medidas por parejas con Win32, reserva de capacidad y
 agrupación previa. Se conserva la enumeración estándar por compatibilidad
 y por el resultado similar del listado completo. La enumeración aislada
-sigue siendo más rápida en Win32. Quedan como experimentos opcionales
-`NtQueryDirectoryFile`, SIMD y paralelismo, sin resultados atribuidos.
+sigue siendo más rápida en Win32 que con el iterador estándar.
+El experimento con `NtQueryDirectoryFile` compara tamaños de lote
+fijos y variables. Para integrarlo faltan equivalencia ante enlaces,
+errores parciales, filtros y mediciones en otras cargas. SIMD y
+paralelismo siguen sin medir.
 Los [resultados](benchmarks/README.md) incluyen regresiones y alcance.
 
 ## Objetivos experimentales
