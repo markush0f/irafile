@@ -1,5 +1,23 @@
 # Referencia de rendimiento de IraFiles
 
+## Proceso nuevo y memoria residente · 16 de diciembre de 2026
+
+`cargo bench --bench engine -- --resident --full` usa 10.000 entradas
+en NTFS con un 10 % de directorios vacíos. Sin `--full` usa 100. El
+padre prepara la carpeta y ejecuta el mismo binario release una vez para
+calentar y otras 31 veces. El cronómetro empieza al lanzar cada hijo y
+termina cuando recibe por tubería la confirmación de la primera entrada.
+Incluye el proceso y la comunicación. Se mantiene la caché del sistema
+caliente y el tipo físico no se volvió a verificar.
+
+La [serie completa](2026-12-16/resident.csv) dio 14,66 ms de mediana y
+16,78 ms de p95. La prueba interactiva mide solo el trabajo dentro de un
+proceso ya iniciado. Cada hijo registra cinco muestras de memoria acumulada
+con GetProcessMemoryInfo. Primero mide el ejecutable, después la primera
+entrada, una vista completa, 32 aperturas de la misma raíz y finalmente
+el índice. Cada fase informa de mediana y p95 entre procesos, en bytes.
+Se verifica que las vistas comparten memoria. Véase [MEMORY.md](../MEMORY.md).
+
 ## Crecimiento del búfer NT según ocupación · 16 de diciembre de 2026
 
 En Windows NTFS con calentamiento, release y 31 rondas, repetir

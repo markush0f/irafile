@@ -100,7 +100,7 @@ Los [resultados](benchmarks/README.md) incluyen regresiones y alcance.
 | 8 | Avisos, USN por archivo verificado sin elevación y lector de diario V2 | Validar rotación real y reconciliación incremental por identificador |
 | 9 | Enumeración opcional de MFT por páginas | Medir en volumen de pruebas con permisos y enlaces duros antes de integrarla |
 | 10 | Comodines, filtros y búsqueda cancelable en segundo plano | Comparar búsquedas equivalentes con Windows Search |
-| 11 | Nombres compactados, vistas compartidas y cachés limitadas | Medir memoria residente y árboles con rutas largas |
+| 11 | Nombres compactados, cachés limitadas y memoria residente medida con 32 vistas | Medir árboles con rutas largas y carpetas distintas |
 | 12 | Colas aisladas, arranque diferido y miniaturas de imágenes y vídeos | Probar SMB con latencia y desconexiones, medir proveedores y comparar SIMD |
 
 La comparación actual mide una API Win32 y operaciones propias. Los tiempos

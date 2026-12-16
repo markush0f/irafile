@@ -1,0 +1,12 @@
+case,n,unit,median,p95
+process_first,10000,ns,14663600,16777700
+base_resident,10000,bytes,8863744,8876032
+base_private,10000,bytes,1650688,1667072
+first_resident,10000,bytes,9019392,9027584
+first_private,10000,bytes,1744896,1757184
+one_view_resident,10000,bytes,10829824,10846208
+one_view_private,10000,bytes,3854336,3874816
+shared_32_resident,10000,bytes,10829824,10846208
+shared_32_private,10000,bytes,3854336,3874816
+with_index_resident,10000,bytes,11223040,11255808
+with_index_private,10000,bytes,4243456,4272128

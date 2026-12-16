@@ -6,6 +6,26 @@ listado completo, ordenar los nombres y sustituirlos por sus rutas en el
 mismo vector. El [diagnóstico de ordenación](benchmarks/README.md) mide
 el listado real. Las cifras de abajo corresponden al experimento sintético.
 
+## Memoria del proceso y vistas compartidas
+
+En la [prueba de 31 procesos](benchmarks/2026-12-16/resident.csv) con
+10.000 entradas, las medianas en bytes fueron las siguientes.
+
+| Estado acumulado | Conjunto residente | Memoria privada comprometida |
+|---|---:|---:|
+| Antes de crear el motor | 8.863.744 | 1.650.688 |
+| Tras la primera entrada | 9.019.392 | 1.744.896 |
+| Una vista completa | 10.829.824 | 3.854.336 |
+| 32 vistas de la misma raíz | 10.829.824 | 3.854.336 |
+| Vistas más índice recursivo | 11.223.040 | 4.243.456 |
+
+El ejecutable de medición, las bibliotecas y los hilos están incluidos.
+WorkingSetSize mide páginas residentes, algunas compartidas. PrivateUsage
+mide compromiso privado, incluidas páginas que pueden estar fuera de RAM.
+Las vistas comparten la misma asignación según Arc::ptr_eq. Que coincidan
+las medianas no implica coste cero por referencia ni permite extrapolar a
+32 carpetas distintas. El procedimiento figura en [benchmarks](benchmarks/README.md).
+
 ## Enumeración NT de un millón de entradas
 
 El lector de la serie original reservaba 4 KiB al abrir y 32 KiB al solicitar

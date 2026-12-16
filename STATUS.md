@@ -27,22 +27,22 @@ en [benchmarks](benchmarks/README.md).
 
 ## Validación
 
-Tras ajustar el lector pasaron formato, Clippy, pruebas, las dos series
-rápidas, el ejemplo y la comparación grande. En la entrega anterior pasaron
-formato, Clippy ordinario y con todas las características,
-documentación con advertencias como errores, 50 pruebas en debug y release,
-48 con todas las características y una prueba opcional de vídeo AVI.
+Pasaron formato, Clippy ordinario y con todas las características,
+52 pruebas en debug y release, 50 con todas las características y dos
+pruebas opcionales de vídeo AVI y USN por archivo. Se ejecutaron las dos
+series rápidas, el ejemplo release sobre src y la comparación grande.
 Se comprobaron BMP, invalidación, saturación simulada de red, cancelación,
-conflictos y lectura de caché dañada. Se ejecutaron los dos benchmarks
-rápidos, el ejemplo release sobre src, las series interactivas y Win32
-completas y la serie de un millón al integrar persistencia.
-
-## Pendiente
+conflictos y lectura de caché dañada. Las series interactivas y del millón
+son anteriores al último ajuste de búfer. La nueva prueba de 31 procesos
+midió 14,66 ms hasta recibir la primera entrada con caché caliente.
+Una vista y 32 vistas de la misma raíz dieron 10,83 MB de RAM residente
+mediana con 10.000 entradas. Consultar MEMORY.md para el alcance.
 
 Pasó la prueba real de USN por archivo con alta, enlace duro, cambio de
-nombre y escritura sin elevación. También se repitieron formato, Clippy,
-pruebas, benchmarks rápidos y ejemplo release. Para reproducirla usar
+nombre y escritura sin elevación. Para reproducirla usar
 `cargo test --test ntfs file_stamps -- --ignored`.
+
+## Pendiente
 
 La lectura del volumen volvió a devolver acceso denegado (5). Los lectores opcionales
 MFT y USN V2 cuentan con pruebas de formato, sin validación de volumen.
@@ -59,6 +59,7 @@ Siguiente paso verificable en un volumen NTFS desechable con permisos.
 Asignar a IRAFILES_TEST_DRIVE la letra de ese volumen y ejecutar
 `cargo test --test ntfs journal_and_mft -- --ignored`. La prueba contrasta
 altas, renombrados y enlaces duros antes de activar reconciliación incremental.
-Medir por separado
-SMB con desconexiones, caché fría, memoria residente y consultas equivalentes
-a Windows Search. Los tiempos de Win32 no representan al Explorador completo.
+Medir por separado SMB con desconexiones, caché fría y consultas equivalentes
+a Windows Search. El equipo solo ofreció recursos SMB especiales y la consulta
+de Windows Search limitada al repositorio no devolvió resultados. Los tiempos
+de Win32 no representan al Explorador completo.

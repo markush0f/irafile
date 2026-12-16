@@ -18,6 +18,9 @@ mod memory;
 mod metrics;
 #[path = "common/paths.rs"]
 mod paths;
+#[cfg(all(windows, not(feature = "profile-memory")))]
+#[path = "common/resident.rs"]
+mod resident;
 #[cfg(feature = "profile-memory")]
 #[path = "common/scale.rs"]
 mod scale;
@@ -74,6 +77,13 @@ fn save(csv: &str, full: bool, suffix: &str) -> io::Result<()> {
 mod windows;
 
 fn main() -> io::Result<()> {
+    #[cfg(all(windows, not(feature = "profile-memory")))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--resident-child")
+    {
+        return resident::child();
+    }
     #[cfg(all(windows, feature = "profile-memory"))]
     if std::env::args_os()
         .nth(1)
@@ -91,6 +101,7 @@ fn main() -> io::Result<()> {
     if matches!(
         mode.as_str(),
         "--interactive"
+            | "--resident"
             | "--scale"
             | "--diagnose"
             | "--windows"
@@ -122,6 +133,8 @@ fn main() -> io::Result<()> {
             "--batches" => windows::batches(full)?,
             #[cfg(all(windows, not(feature = "profile-memory")))]
             "--interactive" => interactive::run(full)?,
+            #[cfg(all(windows, not(feature = "profile-memory")))]
+            "--resident" => resident::run(full)?,
             _ => {
                 return Err(io::Error::other(
                     "Unsupported mode for this platform or feature set",
