@@ -53,7 +53,7 @@ y con emoji. La raíz profunda añade 24 segmentos. Verifica los datos antes
 de medir. La unidad y la caché del sistema de archivos no intervienen.
 
 La primera ejecución calienta una vez cada operación y mide 31 repeticiones.
-La segunda utiliza un [contador](examples/memory/counter.rs) en un solo hilo
+La segunda utiliza un [contador](benches/common/counter.rs) en un solo hilo
 y toma una muestra por operación. Cuenta bytes solicitados al asignador
 por encima de la base previa. El pico coincidió con los bytes retenidos al
 devolver el resultado. Excluye la fuente sintética, la pila, la sobrecarga

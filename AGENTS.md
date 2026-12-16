@@ -18,6 +18,15 @@ consumo de recursos. Mantén el motor independiente de cualquier interfaz gráfi
 
 ## Código
 
+- En cada cambio revisa y actualiza los Markdown afectados en la misma
+  entrega. Mantén sincronizados los contratos en ARCHITECTURE.md, el estado
+  en ROADMAP.md y los comandos y métodos en benchmarks/README.md. Actualiza
+  MEMORY.md si cambia el experimento de memoria.
+
+- Documenta en español los contratos públicos y comenta las decisiones
+  difíciles de deducir, especialmente las que afectan a rendimiento, errores
+  o seguridad. Evita repetir lo que ya expresa el código.
+
 - Mantén la lógica reutilizable en la biblioteca de Rust. Reserva el binario
   para invocarla desde la terminal y presentar resultados.
 - Empieza con la biblioteca estándar. Justifica las dependencias nuevas por
@@ -32,6 +41,10 @@ consumo de recursos. Mantén el motor independiente de cualquier interfaz gráfi
   recursivos. Prevé ciclos y salidas del árbol solicitado.
 
 ## Rendimiento
+
+Mantén la medición, las estadísticas y la comparación en Rust. Ejecuta el
+análisis fuera de los intervalos medidos. Conserva los CSV de referencia
+al generar históricos. Si cambia el método, explica qué sigue siendo comparable.
 
 Para comparar cambios, ejecuta la misma carga antes y después en modo release.
 Usa una carpeta estable y registra el número de entradas, el tipo de unidad,
@@ -56,6 +69,8 @@ Desde la raíz, tras modificar código Rust, ejecuta los comandos pertinentes.
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo bench --bench engine
+cargo bench --bench engine --features profile-memory
 cargo run --release --example bench -- .\src
 ```
 

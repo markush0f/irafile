@@ -3,6 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// El orden de las variantes define la prioridad de cada grupo en el listado.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Directory,
@@ -13,8 +14,10 @@ pub enum Kind {
 
 #[derive(Debug)]
 pub struct Entry {
+    /// Ruta relativa o absoluta según la carpeta recibida por [list].
     pub path: PathBuf,
     pub kind: Kind,
+    /// Un archivo vacío tiene `Some(0)`. Los demás tipos usan `None`.
     pub bytes: Option<u64>,
 }
 
@@ -24,6 +27,7 @@ pub fn list(path: impl AsRef<Path>) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for item in fs::read_dir(path)? {
         let item = item?;
+        // Consultar la entrada conserva el tipo del enlace sin seguir su destino.
         let metadata = item.metadata()?;
         let kind = if metadata.is_symlink() {
             Kind::Symlink

@@ -2,6 +2,7 @@ use irafiles::{Kind, list};
 use std::{env, path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
+    // Conservar la ruta nativa hasta mostrarla, incluso si no es UTF-8 válido.
     let mut args = env::args_os().skip(1);
     let path = PathBuf::from(args.next().unwrap_or_else(|| ".".into()));
     if args.next().is_some() {

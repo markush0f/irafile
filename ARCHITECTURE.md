@@ -97,6 +97,11 @@ dependerá de la cobertura, los permisos y las mediciones de cada caso.
 
 Primero comprobar que ambas implementaciones entregan los mismos datos
 para el mismo contrato. Después comparar mediana, p95 y memoria con las
-[cargas previstas](ROADMAP.md#03-benchmarks-reproducibles). Una lectura
+[cargas reproducibles](benchmarks/README.md). Una lectura
 parcial sin ordenar y un listado completo son métricas distintas. Documentar
 qué mejora, qué empeora y en qué entorno antes de cambiar la opción predeterminada.
+
+El banco de pruebas, el análisis estadístico y el comparador se compilan
+como herramientas Rust independientes del motor. El historial local agrupa
+los resultados por revisión de Git. Las referencias versionadas se mantienen
+separadas para que una ejecución lenta no cambie el punto de comparación.

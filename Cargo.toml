@@ -11,3 +11,7 @@ profile-memory = []
 [[example]]
 name = "memory"
 test = true
+
+[[bench]]
+name = "engine"
+harness = false

@@ -1,4 +1,4 @@
-# Plan de desarrollo de IraFiles
+﻿# Plan de desarrollo de IraFiles
 
 El objetivo inmediato es medir y mejorar el recorrido de directorios en
 Windows sin perder precisión ni exigir permisos de administrador. El alcance
@@ -22,44 +22,25 @@ al añadir lectura progresiva. Los demás componentes siguen en diseño.
 progresivo. Véanse las [mediciones y límites](MEMORY.md). El índice persistente
 se decidirá en la fase 2.
 
-## 0.3 Benchmarks reproducibles
+## 0.3 Benchmarks reproducibles · referencia con calentamiento completada
 
-Siguiente paso del proyecto.
+[Procedimiento y resultados](benchmarks/README.md) para el motor de la
+revisión `158fcc5`. El escenario de caché fría queda sin medir.
 
-El [ejemplo actual](examples/bench.rs) hace una pasada de calentamiento y
-31 mediciones. Comprueba el recuento y muestra mediana y p95. Para comprobar
-que funciona desde la raíz del proyecto, ejecutar en PowerShell
+- [x] Medir apertura, recorrido básico y tamaños con la biblioteca estándar,
+  y listado ordenado con rutas mediante IraFiles.
+- [x] Registrar entorno, distribución de entradas, repeticiones y caché.
+- [x] Separar el perfil de asignaciones de la medición temporal y registrar
+  el tiempo de CPU acumulado en Windows.
+- [x] Validar el listado contra datos conocidos fuera del cronómetro.
+- [x] Probar la limpieza de datos temporales y conservar archivos inesperados.
+- [x] Calcular en Rust media, desviación muestral, percentiles e intervalo
+  para la mediana. Conservar históricos por revisión y comparar las series
+  completas con los CSV de referencia sin depender de scripts externos.
 
-```powershell
-cargo run --release --example bench -- .\src
-```
+## 1.0 Escáner de solo lectura · siguiente paso
 
-La carpeta de código solo sirve como prueba rápida. Preparar las siguientes
-cargas en un entorno temporal aislado, fuera del intervalo medido.
-
-| Carga | Qué permite evaluar |
-|---|---|
-| 0, 100 y 1.000 entradas reales | Coste de abrir una carpeta y latencia habitual |
-| 10.000 y 100.000 entradas reales | Escalado, ordenación y memoria máxima |
-| 1.000.000 de registros en memoria | Coste del modelo de datos sin atribuir tiempos al disco |
-
-- [ ] Separar apertura hasta primera entrada, recorrido básico completo,
-  recorrido con tamaños y listado ordenado con rutas. Para carpetas vacías,
-  medir el tiempo hasta detectar el fin.
-- [ ] Registrar revisión, Windows, Rust, CPU, unidad, sistema de archivos,
-  distribución de nombres y tipos, repeticiones y estado de caché. Marcar
-  como desconocido lo que no se pueda verificar.
-- [ ] Medir en release sin impresión. Separar pruebas con calentamiento de
-  las de caché fría y recoger CPU, memoria y asignaciones en pasadas de perfilado.
-- [ ] Verificar el contenido contra un conjunto conocido fuera del cronómetro.
-  Comprobar nombres, tipos, tamaños y orden cuando el contrato lo exija.
-- [ ] Eliminar solo los datos temporales creados por la prueba.
-
-**Criterio de cierre.** Otra ejecución debe poder reproducir las cargas y
-comparar resultados contra la referencia. Incorporar las métricas progresivas
-en cuanto exista el primer prototipo de la fase 1.
-
-## 1.0 Escáner de solo lectura
+- [ ] Comparar el iterador progresivo de IraFiles con las referencias equivalentes.
 
 - [ ] Implementar el iterador con `std::fs`, detalle opcional y parada anticipada.
 - [ ] Adaptar `list` sin cambiar su salida ni su tratamiento de errores.

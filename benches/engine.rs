@@ -1,0 +1,118 @@
+#[cfg(feature = "profile-memory")]
+#[path = "common/counter.rs"]
+mod counter;
+#[path = "common/fixtures.rs"]
+mod fixtures;
+#[path = "common/memory.rs"]
+mod memory;
+#[path = "common/metrics.rs"]
+mod metrics;
+#[path = "common/scanner.rs"]
+mod scanner;
+
+#[path = "common/analysis.rs"]
+mod analysis;
+use std::{fs, io, path::PathBuf, process::Command, time::SystemTime};
+
+#[cfg(feature = "profile-memory")]
+const MODE: (&str, &str, [&str; 2]) = (
+    "allocations",
+    "case,n,calls,retained_bytes,peak_bytes",
+    ["peak_bytes", "calls"],
+);
+#[cfg(not(feature = "profile-memory"))]
+const MODE: (&str, &str, [&str; 2]) = (
+    "timing",
+    "case,n,median_ns,p95_ns,entries_s,cpu_batch_ns,mean_ns,stddev_ns,p99_ns,median_low_ns,median_high_ns",
+    ["median_ns", "p95_ns"],
+);
+
+fn git(args: &[&str]) -> Option<String> {
+    let output = Command::new("git").args(args).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+// Mantener las ejecuciones locales separadas de las referencias versionadas.
+fn save(csv: &str, full: bool) -> io::Result<()> {
+    use io::Write;
+    let mut revision = git(&["rev-parse", "HEAD"]).unwrap_or_else(|| "unknown".into());
+    if !git(&["status", "--porcelain"]).is_some_and(|s| s.is_empty()) {
+        revision.push_str("-dirty");
+    }
+    let dir = PathBuf::from("benchmarks/history").join(revision);
+    fs::create_dir_all(&dir)?;
+    let timestamp = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_nanos();
+    let scope = if full { "full" } else { "quick" };
+    let path = dir.join(format!("{timestamp}-{scope}-{}.csv", MODE.0));
+    fs::File::create_new(&path)?.write_all(csv.as_bytes())?;
+    eprintln!("Guardado en {}", path.display());
+    Ok(())
+}
+
+fn main() -> io::Result<()> {
+    let mut full = false;
+    let mut threshold = 10.0_f64;
+    let mut current = None;
+    let mut baseline = PathBuf::from(format!("benchmarks/{}.csv", MODE.0));
+    let mut args = std::env::args().skip(1);
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Uso: [--full | --compare CSV] [--baseline CSV] [--threshold porcentaje]",
+        )
+    };
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--bench" => {}
+            "--full" => full = true,
+            "--compare" => current = Some(args.next().ok_or_else(invalid)?),
+            "--baseline" => baseline = PathBuf::from(args.next().ok_or_else(invalid)?),
+            "--threshold" => {
+                threshold = args
+                    .next()
+                    .ok_or_else(invalid)?
+                    .parse()
+                    .map_err(|_| invalid())?
+            }
+            _ => return Err(invalid()),
+        }
+    }
+    if !threshold.is_finite() || threshold < 0.0 || (full && current.is_some()) {
+        return Err(invalid());
+    }
+    let csv = if let Some(path) = current {
+        fs::read_to_string(path)?
+    } else {
+        // La prueba rápida evita generar cien mil archivos con cargo test --all-targets.
+        let mut csv = format!("{}\n", MODE.1);
+        for n in [0, 100, 1000, 10000, 100000] {
+            if full || n <= 100 {
+                scanner::run(&mut csv, n)?;
+            }
+        }
+        memory::run(&mut csv, if full { 1_000_000 } else { 1_000 })?;
+        print!("{csv}");
+        if !cfg!(debug_assertions) {
+            save(&csv, full)?;
+        }
+        if !full {
+            return Ok(());
+        }
+        csv
+    };
+    let alerts = analysis::compare(&fs::read_to_string(baseline)?, &csv, MODE.2, threshold)?;
+    eprintln!(
+        "{} cambios por encima del {threshold}% para revisar",
+        alerts.len()
+    );
+    for alert in alerts {
+        eprintln!("{alert}");
+    }
+    Ok(())
+}
