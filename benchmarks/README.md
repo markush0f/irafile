@@ -1,5 +1,29 @@
 # Referencia de rendimiento de IraFiles
 
+## Subcadenas y comodines · 16 de diciembre de 2026
+
+`cargo bench --bench engine -- --queries --full` crea una caché sintética
+IRAFIDX1 de un millón de nombres cortos con el mismo generador que scale.
+Se carga con el lector real y se borra el temporal antes de medir. Sin
+`--full` se usan 1.000 nombres. Se cuentan todas las coincidencias sin
+crear rutas, en release, con índice en RAM, una ronda previa y 31 rondas
+rotando el orden de las consultas. Se comprueba cada recuento. La unidad
+física no interviene en la consulta. Estos tiempos no miden Windows Search.
+
+Los identificadores contains_0 a contains_9 corresponden en orden a
+`-file`, `ile`, `absent`, `-`, `012`, `東京`, `000003`, `-a`, `999999-` y texto vacío.
+En la [referencia](2026-12-16/queries-before.csv) contar 250.000 nombres
+con `-file` tardó 9,57 ms de mediana y 11,93 ms de p95. Con el
+[filtro SSE2](2026-12-16/queries-simd.csv) tardó 4,59 y 6,35 ms.
+
+Los casos glob_0 a glob_6 son `000*`, `0000??-file`, `*file`, `*東京*`,
+`000001*`, `z*` y `000001-año`. En las series [previa](2026-12-16/glob-before.csv)
+y [optimizada](2026-12-16/glob-after.csv) el patrón `000*` con 1.000
+coincidencias pasó de 5,78 ms a 2,9 µs de mediana y de 8,47 ms a 4,1 µs
+de p95. El sufijo `*file` bajó de 20,79 a 6,05 ms de mediana. En ambas
+series de patrones se creaban entradas de la prueba de escala en paralelo,
+lo que añade variabilidad.
+
 ## Actualización por ramas · 16 de diciembre de 2026
 
 Ejecutar `cargo bench --bench engine -- --refresh --full` en Windows.

@@ -6,6 +6,13 @@ en [benchmarks](benchmarks/README.md).
 
 ## Estado
 
+- La búsqueda literal usa SSE2 en x86-64 para hasta 16 inicios posibles
+  y mantiene memchr como alternativa general. En un millón de nombres
+  sintéticos, la mediana de contar 250.000 coincidencias bajó de 9,57 a
+  4,59 ms. Los comodines con prefijo literal consultan un intervalo del
+  índice ordenado. Engine::search_glob ejecuta en segundo plano y las
+  búsquedas canceladas ya no devuelven un conjunto parcial como completo.
+
 - El escáner NT adapta el búfer de 4 a 32 KiB y conserva la alternativa
   estándar. La última mediana de listado ordenado de 100.000 entradas fue
   44,41 ms frente a 54,84 de FindFirstFileExW. Un primer lote por debajo
@@ -32,11 +39,11 @@ en [benchmarks](benchmarks/README.md).
 ## Validación
 
 Pasaron formato, Clippy ordinario y con todas las características,
-documentación con advertencias como errores, 54 pruebas en debug y release,
-52 con todas las características y dos
+documentación con advertencias como errores, 57 pruebas en debug y release,
+55 con todas las características y dos
 pruebas opcionales de vídeo AVI y USN por archivo. Se ejecutaron las dos
-series rápidas, el ejemplo release sobre src y la comparación de refresco
-completo frente a selectivo. La comparación Win32 de listado es anterior.
+series rápidas, el ejemplo release sobre src y las consultas sintéticas.
+Las comparaciones de refresco y listado Win32 son anteriores.
 Las pruebas de refresco pasaron 20 repeticiones en release antes de añadir
 la reconciliación forzada. Verifican renombrados, cambios simultáneos,
 persistencia, remapeo de padres y la alternativa de recorrido completo.

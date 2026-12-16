@@ -269,6 +269,29 @@ impl Engine {
         query: crate::Query<'_>,
         limit: usize,
     ) -> io::Result<Task<Vec<PathBuf>>> {
+        self.search_job(index, query, None, limit)
+    }
+
+    /// Run a bounded wildcard query on the search worker. Cancelled scans
+    /// report Interrupted instead of returning an incomplete result set.
+    pub fn search_glob(
+        &self,
+        index: Arc<Index>,
+        query: crate::Query<'_>,
+        pattern: &str,
+        fold_ascii: bool,
+        limit: usize,
+    ) -> io::Result<Task<Vec<PathBuf>>> {
+        self.search_job(index, query, Some((pattern.to_owned(), fold_ascii)), limit)
+    }
+
+    fn search_job(
+        &self,
+        index: Arc<Index>,
+        query: crate::Query<'_>,
+        pattern: Option<(String, bool)>,
+        limit: usize,
+    ) -> io::Result<Task<Vec<PathBuf>>> {
         let name = query.name.map(ToOwned::to_owned);
         let extension = query.extension.map(ToOwned::to_owned);
         let substring = query.contains.map(ToOwned::to_owned);
@@ -283,11 +306,23 @@ impl Engine {
                 since: query.since,
                 until: query.until,
             };
-            Ok(index
-                .search_until(query, || cancel.load(Ordering::Relaxed))
-                .take(limit)
-                .map(|hit| hit.path())
-                .collect())
+            let cancelled = || cancel.load(Ordering::Acquire);
+            let hits = match pattern {
+                Some((text, fold)) => index
+                    .search_glob_until(query, &text, fold, cancelled)
+                    .take(limit)
+                    .map(|h| h.path())
+                    .collect(),
+                None => index
+                    .search_until(query, cancelled)
+                    .take(limit)
+                    .map(|h| h.path())
+                    .collect(),
+            };
+            if cancelled() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Ok(hits)
         })
     }
 

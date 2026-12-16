@@ -4,6 +4,38 @@ use irafiles::{Action, Engine, Kind, Location, Query, actions};
 use std::{fs, io, sync::Arc, time::Duration};
 const WAIT: Duration = Duration::from_secs(8);
 
+#[test]
+fn background_globs_own_the_pattern_and_limit_results() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    for name in ["alpha.log", "alpha.txt", "alpha2.txt", "beta.txt"] {
+        fs::write(dir.0.join(name), b"data")?;
+    }
+    let engine = Engine::new(1024, WAIT)?;
+    let index = engine
+        .index(dir.0.clone(), None, Location::Local, true)?
+        .wait(WAIT)?;
+    let pattern = String::from("AlPhA*");
+    let task = engine.search_glob(
+        index.clone(),
+        Query {
+            extension: Some("txt".as_ref()),
+            ..Default::default()
+        },
+        &pattern,
+        true,
+        1,
+    )?;
+    drop(pattern);
+    assert_eq!(task.wait(WAIT)?, vec![dir.0.join("alpha.txt")]);
+    assert!(
+        engine
+            .search_glob(index, Query::default(), "*", false, 0)?
+            .wait(WAIT)?
+            .is_empty()
+    );
+    Ok(())
+}
+
 #[cfg(windows)]
 #[test]
 fn background_writes_invalidate_without_overwriting() -> io::Result<()> {

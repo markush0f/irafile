@@ -147,8 +147,18 @@ Almacena BGRA por ruta, modificación, longitud y lado solicitado (16–1024).
 Los proveedores pueden fallar o bloquear sus propios hilos.
 
 `search` acepta filtros prestados, los copia y limita las rutas devueltas.
-`Index::search` usa `memchr` para buscar subcadenas en bytes nativos.
+`Index::search` busca subcadenas en bytes nativos. En x86-64, si hay
+hasta 16 posiciones de inicio, SSE2 contrasta el primer y último byte
+en paralelo. Se limita la máscara al nombre actual y se comprueba el
+interior de cada candidato. El resto de los casos usa `memchr`, incluido
+el final de la zona de nombres si no caben las dos lecturas completas.
 `search_glob` admite * y ? con plegado opcional de mayúsculas ASCII.
+Dos búsquedas binarias acotan el prefijo literal hasta el primer comodín
+o letra susceptible de plegado. Los patrones simples delegan en igualdad,
+sufijo o búsqueda de subcadena. El resto se evalúa dentro del intervalo.
+`Engine::search_glob` copia los argumentos y limita los resultados como
+`Engine::search`. Si se observa una cancelación, ambas devuelven
+Interrupted en vez de publicar coincidencias parciales.
 `watch` y `poll_changes` permiten reagrupar avisos y descartar vistas.
 `track` arma el aviso antes de recorrer el árbol. Llamar a `update`
 periódicamente para reconstruirlo en segundo plano si hubo cambios.

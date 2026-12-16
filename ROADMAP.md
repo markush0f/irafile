@@ -88,8 +88,8 @@ de árboles y atributos de seguridad.
 La fase 6 incluye crecimiento del búfer NT según ocupación,
 comparación con Win32, reserva de capacidad y agrupación
 previa. En Windows el escáner intenta primero `NtQueryDirectoryFile` y
-mantiene disponible la implementación estándar. No se ha aislado el efecto
-de SIMD ni certificado el rendimiento con caché fría o en red.
+mantiene disponible la implementación estándar. Se ha medido SSE2 en
+búsqueda de nombres. Falta certificar el rendimiento en frío y en red.
 Los [resultados](benchmarks/README.md) incluyen regresiones y alcance.
 
 ## Ampliación del motor sin interfaz
@@ -99,9 +99,9 @@ Los [resultados](benchmarks/README.md) incluyen regresiones y alcance.
 | 7 | Índice persistente con validación y publicación por temporal | Simular corte de corriente y medir lectura en frío |
 | 8 | Avisos, actualización selectiva por ramas, USN por archivo y lector de diario V2 | Validar rotación real y reconciliación incremental por identificador |
 | 9 | Enumeración opcional de MFT por páginas | Medir en volumen de pruebas con permisos y enlaces duros antes de integrarla |
-| 10 | Comodines, filtros y búsqueda cancelable en segundo plano | Comparar búsquedas equivalentes con Windows Search |
+| 10 | Prefijos binarios, comodines y filtros cancelables en segundo plano | Comparar búsquedas equivalentes con Windows Search |
 | 11 | Nombres compactados, cachés limitadas y memoria residente medida con 32 vistas | Medir árboles con rutas largas y carpetas distintas |
-| 12 | Colas aisladas, arranque diferido y miniaturas de imágenes y vídeos | Probar SMB con latencia y desconexiones, medir proveedores y comparar SIMD |
+| 12 | Colas aisladas, arranque diferido, miniaturas y SSE2 medido para nombres cortos | Probar SMB con latencia y desconexiones y medir proveedores |
 
 La comparación actual mide una API Win32 y operaciones propias. Los tiempos
 del Explorador completo, sus menús y sus pestañas siguen sin medirse.

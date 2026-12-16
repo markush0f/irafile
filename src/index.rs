@@ -421,12 +421,56 @@ impl Index {
         pattern: &'a str,
         fold_ascii: bool,
     ) -> impl Iterator<Item = Hit<'a>> + 'a {
-        self.search(query).filter(move |hit| {
-            glob(
-                hit.name().as_encoded_bytes(),
-                pattern.as_bytes(),
-                fold_ascii,
-            )
+        self.search_glob_until(query, pattern, fold_ascii, || false)
+    }
+
+    pub(crate) fn search_glob_until<'a>(
+        &'a self,
+        mut query: Query<'a>,
+        pattern: &'a str,
+        fold_ascii: bool,
+        cancel: impl FnMut() -> bool + 'a,
+    ) -> impl Iterator<Item = Hit<'a>> + 'a {
+        let mut ids = self.by_name.as_slice();
+        let mut check = Some(pattern);
+        let mut suffix = None;
+        // Only a case-sensitive literal prefix forms a single ordered range.
+        // Digits and non-ASCII characters remain literal under ASCII folding.
+        let stop = pattern
+            .find(|c: char| matches!(c, '*' | '?') || (fold_ascii && c.is_ascii_alphabetic()))
+            .unwrap_or(pattern.len());
+        let prefix = &pattern[..stop];
+        if !prefix.is_empty() {
+            if stop == pattern.len() && query.name.is_none() {
+                query.name = Some(OsStr::new(prefix));
+                check = None;
+            } else {
+                let name = |id: u32| self.rows[id as usize].name(&self.names);
+                let first = ids.partition_point(|&id| name(id) < OsStr::new(prefix));
+                ids = &ids[first..];
+                ids = &ids[..ids.partition_point(|&id| {
+                    name(id).as_encoded_bytes().starts_with(prefix.as_bytes())
+                })];
+                if pattern[stop..].starts_with('*') && pattern[stop..].bytes().all(|b| b == b'*') {
+                    check = None;
+                }
+            }
+        } else if !fold_ascii && let Some(rest) = pattern.strip_prefix('*') {
+            if !rest.contains(['?', '*']) {
+                suffix = Some(rest.as_bytes());
+                check = None;
+            } else if query.contains.is_none()
+                && let Some(text) = rest.strip_suffix('*')
+                && !text.contains(['?', '*'])
+            {
+                query.contains = Some(text);
+                check = None;
+            }
+        }
+        self.search_ids(ids, query, cancel).filter(move |hit| {
+            suffix.is_none_or(|s| hit.name().as_encoded_bytes().ends_with(s))
+                && check
+                    .is_none_or(|p| glob(hit.name().as_encoded_bytes(), p.as_bytes(), fold_ascii))
         })
     }
 
@@ -438,9 +482,17 @@ impl Index {
     pub(crate) fn search_until<'a>(
         &'a self,
         query: Query<'a>,
+        cancel: impl FnMut() -> bool + 'a,
+    ) -> impl Iterator<Item = Hit<'a>> + 'a {
+        self.search_ids(&self.by_name, query, cancel)
+    }
+
+    fn search_ids<'a>(
+        &'a self,
+        mut ids: &'a [u32],
+        query: Query<'a>,
         mut cancel: impl FnMut() -> bool + 'a,
     ) -> impl Iterator<Item = Hit<'a>> + 'a {
-        let mut ids = self.by_name.as_slice();
         if let Some(name) = query.name {
             let lo = ids.partition_point(|&id| self.rows[id as usize].name(&self.names) < name);
             ids = &ids[lo..];
@@ -449,6 +501,7 @@ impl Index {
         }
         let finder = query
             .contains
+            .filter(|s| !s.is_empty())
             .map(|s| memchr::memmem::Finder::new(s.as_bytes()));
         ids.iter()
             .take_while(move |_| !cancel())
@@ -464,14 +517,58 @@ impl Index {
                         .is_none_or(|n| hit.bytes().is_some_and(|b| b <= n))
                     && query.since.is_none_or(|t| hit.modified() >= t)
                     && query.until.is_none_or(|t| hit.modified() <= t)
+                    && finder
+                        .as_ref()
+                        .is_none_or(|f| contains(&self.names, hit.row(), f))
                     && query
                         .extension
                         .is_none_or(|ext| Path::new(hit.name()).extension() == Some(ext))
-                    && finder
-                        .as_ref()
-                        .is_none_or(|f| f.find(hit.name().as_encoded_bytes()).is_some())
             })
     }
+}
+
+#[inline]
+fn contains(names: &[u8], row: &Row, finder: &memchr::memmem::Finder<'_>) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::*;
+        let needle = finder.needle();
+        if needle.is_empty() {
+            return true;
+        }
+        let start = row.start as usize;
+        let len = (row.end - row.start) as usize;
+        if needle.len() > len {
+            return false;
+        }
+        let positions = len - needle.len() + 1;
+        if positions <= 16
+            && let Some(bytes) = names.get(start..start + needle.len() + 15)
+        {
+            // SAFETY: SSE2 is baseline on x86-64. Both unaligned 16-byte
+            // loads lie in the checked arena slice. The mask discards all
+            // starts whose match would cross into the following name.
+            let mut candidates = unsafe {
+                let first = _mm_loadu_si128(bytes.as_ptr().cast());
+                let last = _mm_loadu_si128(bytes.as_ptr().add(needle.len() - 1).cast());
+                let a = _mm_cmpeq_epi8(first, _mm_set1_epi8(needle[0] as i8));
+                let b = _mm_cmpeq_epi8(last, _mm_set1_epi8(needle[needle.len() - 1] as i8));
+                _mm_movemask_epi8(_mm_and_si128(a, b)) as u32
+            } & ((1u32 << positions) - 1);
+            if needle.len() <= 2 {
+                return candidates != 0;
+            }
+            while candidates != 0 {
+                let i = candidates.trailing_zeros() as usize;
+                if bytes[i + 1..i + needle.len() - 1] == needle[1..needle.len() - 1] {
+                    return true;
+                }
+                candidates &= candidates - 1;
+            }
+            return false;
+        }
+    }
+    finder.find(row.name(names).as_encoded_bytes()).is_some()
 }
 
 fn glob(name: &[u8], pattern: &[u8], fold: bool) -> bool {
@@ -549,6 +646,117 @@ impl Monitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optimized_globs_match_full_scan_with_other_filters() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for name in [
+            "23ABC",
+            "23a.txt",
+            "alpha.txt",
+            "alpha-1.txt",
+            "alphabet",
+            "a-b",
+            "a-bc",
+            "a-bb-c",
+            "\u{6771}file",
+            "\u{6771}\u{4eac}",
+            "\u{1f4c1}.txt",
+        ] {
+            fs::write(dir.path().join(name), b"data")?;
+        }
+        let index = Index::build(dir.path())?;
+        for pattern in [
+            "",
+            "*",
+            "**",
+            "***",
+            "23a*",
+            "a**",
+            "a*b*c",
+            "alpha*",
+            "alpha.txt",
+            "alpha?.txt",
+            "*a*",
+            "*txt",
+            "*?",
+            "?*.txt",
+            "\u{6771}*",
+            "*\u{4eac}*",
+            "\u{1f4c1}.*",
+            "absent*",
+        ] {
+            for fold in [false, true] {
+                for exact in [None, Some(OsStr::new("alpha.txt")), Some(OsStr::new("a-b"))] {
+                    for contains in [None, Some("txt"), Some("a")] {
+                        let query = || Query {
+                            name: exact,
+                            contains,
+                            min_bytes: Some(1),
+                            kind: Some(Kind::File),
+                            ..Default::default()
+                        };
+                        let expected: Vec<_> = index
+                            .search(query())
+                            .filter(|h| glob(h.name().as_encoded_bytes(), pattern.as_bytes(), fold))
+                            .map(|h| h.id)
+                            .collect();
+                        let actual: Vec<_> = index
+                            .search_glob(query(), pattern, fold)
+                            .map(|h| h.id)
+                            .collect();
+                        assert_eq!(
+                            actual, expected,
+                            "pattern {pattern:?}, fold {fold}, exact {exact:?}, contains {contains:?}"
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn substring_matches_reference_at_every_boundary() {
+        for len in 0..=48 {
+            let text = "aabaacaa".repeat(7);
+            let name = &text[..len];
+            for trailing in ["", "xyz", "aabaacaa-0123456789-abcdefgh"] {
+                let mut names = b"offset".to_vec();
+                let (start, end) = push_name(&mut names, OsStr::new(name)).unwrap();
+                names.extend_from_slice(trailing.as_bytes());
+                let row = Row {
+                    start,
+                    end,
+                    parent: ROOT,
+                    size: 0,
+                    kind: Kind::File,
+                    modified: SystemTime::UNIX_EPOCH,
+                };
+                for needle in [
+                    "",
+                    "a",
+                    "aa",
+                    "ac",
+                    "caa",
+                    "abaaa",
+                    "aaca",
+                    "xyz",
+                    "ax",
+                    "aacaa-",
+                    "aabaacaaaabaacaa",
+                    "aabaacaaaabaacaaaabaacaa",
+                ] {
+                    let finder = memchr::memmem::Finder::new(needle);
+                    assert_eq!(
+                        contains(&names, &row, &finder),
+                        name.contains(needle),
+                        "{name:?}, {needle:?}, {trailing:?}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn invalidation_replaces_damaged_lookup_table_even_when_rows_match() -> io::Result<()> {
