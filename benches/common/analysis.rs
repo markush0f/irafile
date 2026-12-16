@@ -1,7 +1,7 @@
 use std::io;
 
-// Con 31 observaciones el p99 coincide con el máximo. El intervalo de la
-// mediana usa estadísticos de orden y no presupone una distribución normal.
+// With 31 observations p99 is the maximum. The median interval uses
+// order statistics without assuming a normal distribution.
 #[cfg(not(feature = "profile-memory"))]
 pub fn summary(samples: &mut [u128; 31]) -> String {
     samples.sort_unstable();
@@ -26,11 +26,11 @@ type Rows = std::collections::BTreeMap<Key, [u128; 2]>;
 fn invalid() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
-        "CSV incompatible, incompleto o duplicado",
+        "Incompatible, incomplete or duplicate CSV data",
     )
 }
 
-// Solo se admite el formato numérico simple que genera el banco de pruebas.
+// Only accept the simple numeric format produced by the benchmark.
 fn parse(csv: &str, metrics: [&str; 2]) -> io::Result<Rows> {
     let mut lines = csv.trim_start_matches('\u{feff}').lines();
     let header: Vec<_> = lines.next().ok_or_else(invalid)?.split(',').collect();
@@ -78,7 +78,7 @@ pub fn compare(
             let diff = (value as f64 - old[i] as f64) * 100.0;
             if diff > threshold * old[i] as f64 {
                 let change = if old[i] == 0 {
-                    "base cero".to_string()
+                    "zero baseline".to_string()
                 } else {
                     format!("+{:.1}%", diff / old[i] as f64)
                 };

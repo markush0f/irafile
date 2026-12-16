@@ -1,35 +1,7 @@
+mod common;
+use common::TestDir;
 use irafiles::{Kind, list};
-use std::{
-    fs, io,
-    path::PathBuf,
-    sync::atomic::{AtomicUsize, Ordering},
-};
-
-struct TestDir(PathBuf);
-
-impl TestDir {
-    fn new() -> io::Result<Self> {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        loop {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path =
-                std::env::temp_dir().join(format!("irafiles-test-{}-{id}", std::process::id()));
-            match fs::create_dir(&path) {
-                Ok(()) => return Ok(Self(path)),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            }
-        }
-    }
-}
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        if let Err(e) = fs::remove_dir_all(&self.0) {
-            eprintln!("No se pudo limpiar {:?}: {e}", self.0);
-        }
-    }
-}
+use std::{fs, io};
 
 #[test]
 fn empty_directory_returns_no_entries() -> io::Result<()> {
@@ -85,10 +57,10 @@ fn lists_only_direct_children_sorted_by_kind_then_path() -> io::Result<()> {
 #[test]
 fn preserves_unicode_paths_and_counts_bytes() -> io::Result<()> {
     let dir = TestDir::new()?;
-    let root = dir.0.join("año 2026");
+    let root = dir.0.join("a\u{f1}o 2026");
     fs::create_dir(&root)?;
-    let path = root.join("東京 📁.txt");
-    fs::write(&path, "ñ")?;
+    let path = root.join("\u{6771}\u{4eac} \u{1f4c1}.txt");
+    fs::write(&path, "\u{f1}")?;
     let entries = list(&root)?;
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].path, path);

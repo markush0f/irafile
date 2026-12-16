@@ -1,10 +1,12 @@
+mod scan;
+pub use scan::{Detail, ScanEntry, ScanError, scan, scan_filtered};
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
-/// El orden de las variantes define la prioridad de cada grupo en el listado.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// Variant order determines the order of groups in the listing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Directory,
     File,
@@ -14,34 +16,24 @@ pub enum Kind {
 
 #[derive(Debug)]
 pub struct Entry {
-    /// Ruta relativa o absoluta según la carpeta recibida por [list].
+    /// Relative or absolute path, matching the root passed to [list].
     pub path: PathBuf,
     pub kind: Kind,
-    /// Un archivo vacío tiene `Some(0)`. Los demás tipos usan `None`.
+    /// Empty files have `Some(0)`. Non-file entries have `None`.
     pub bytes: Option<u64>,
 }
 
-/// Lee un nivel de la carpeta sin seguir enlaces de las entradas.
-/// Si falla alguna lectura, devuelve el error en vez de un listado incompleto.
+/// Lists one directory level without following links in its entries.
+/// Returns the first read error without exposing a partial listing.
 pub fn list(path: impl AsRef<Path>) -> io::Result<Vec<Entry>> {
+    let root = path.as_ref();
     let mut entries = Vec::new();
-    for item in fs::read_dir(path)? {
+    for item in scan(root, Detail::Sizes)? {
         let item = item?;
-        // Consultar la entrada conserva el tipo del enlace sin seguir su destino.
-        let metadata = item.metadata()?;
-        let kind = if metadata.is_symlink() {
-            Kind::Symlink
-        } else if metadata.is_dir() {
-            Kind::Directory
-        } else if metadata.is_file() {
-            Kind::File
-        } else {
-            Kind::Other
-        };
         entries.push(Entry {
             path: item.path(),
-            kind,
-            bytes: metadata.is_file().then_some(metadata.len()),
+            kind: item.kind,
+            bytes: item.bytes,
         });
     }
     entries.sort_unstable_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.path.cmp(&b.path)));

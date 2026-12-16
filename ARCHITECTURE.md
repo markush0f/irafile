@@ -18,8 +18,7 @@ El primer error interrumpe el listado.
 
 La [consola](src/main.rs) imprime el resultado completo. El
 [benchmark](examples/bench.rs) mide esa misma operación sin imprimir las
-entradas. Hoy el consumidor espera a que termine la ordenación para recibir
-el primer elemento.
+entradas. Con `list` el consumidor espera a que termine la ordenación.
 
 ## Diseño del escáner V1
 
@@ -29,26 +28,32 @@ cuando tenga una implementación y pruebas.
 
 ```text
 Consumidor de la biblioteca
-  ├─ list(carpeta) → recoge, construye rutas y ordena
-  └─ scan(carpeta, detalle) → entrega entradas bajo demanda
+  ├─ list(root) → recoge, construye rutas y ordena
+  └─ scan(root, detail) → entrega entradas bajo demanda
           ↑
      Enumerador de directorios
           ├─ std::fs (referencia)
           └─ platform/windows (candidato a evaluar)
 ```
 
-La intención es que `list` consuma `scan` y conserve su contrato público.
-La primera implementación de `scan` será un iterador síncrono de un nivel.
+`list` consume `scan` con `Detail::Sizes`, conserva el primer error de E/S
+original y ordena por tipo y ruta completa.
+
+[`scan(&Path, Detail)`](src/scan.rs) abre un iterador síncrono de un nivel.
+Cada `ScanEntry` conserva su nombre y toma prestada la raíz del llamador.
+Puede sobrevivir al iterador y construir su ruta con `path()` mientras
+la raíz siga disponible. `Detail::Basic` omite los tamaños.
+`scan_filtered` acepta un predicado sobre `&OsStr` y `Kind`.
 Permite procesar las primeras entradas sin crear un vector del directorio
 completo. El consumidor decide cuándo pedir más datos y puede agruparlos
 en lotes. La ordenación global seguirá requiriendo reunir las entradas.
 
-| Decisión | Comportamiento previsto |
+| Decisión | Comportamiento |
 |---|---|
 | Orden | El recorrido progresivo respeta el orden recibido del sistema. Solo el listado completo garantiza ordenación. |
 | Detalle | El modo básico pide nombre y tipo. El modo con tamaños añade bytes para archivos regulares. Un archivo vacío tiene tamaño cero. |
 | Filtros | Aplicar los predicados de nombre y tipo antes de pedir datos opcionales cuando sea posible. |
-| Errores | Devolver el error de apertura al crear el iterador. Exponer los errores posteriores al consumidor, con la ruta si se conoce. |
+| Errores | La apertura devuelve `io::Error`. Cada elemento puede devolver `ScanError` con el error original y la ruta si se conoce. El consumidor decide si continúa. |
 | Cancelación | Al soltar el iterador se liberan los recursos y cesan las nuevas solicitudes. Una lectura bloqueada puede tardar en volver. |
 | Cambios concurrentes | El recorrido refleja lo observado durante la lectura. No garantiza una instantánea coherente si cambia la carpeta. |
 
@@ -59,8 +64,7 @@ se omitirán por defecto los descensos por enlaces y puntos de reanálisis.
 ## Modelo de memoria
 
 La [comparación de la fase 0.2](MEMORY.md) respalda la raíz compartida
-para el escáner V1. Para el listado completo, construir directamente las
-rutas a medida que llegan las entradas evita retener dos colecciones.
+para el escáner V1. El listado completo construye las rutas al consumir el iterador.
 
 Para recorrer una carpeta, conservar la raíz una vez y entregar nombres
 nativos mediante `OsString`. Construir un `PathBuf` completo solo cuando el

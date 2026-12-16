@@ -42,6 +42,49 @@ La mediana subió en `basic` y `first` con 10.000 entradas. El p95 subió
 en `first` con 0 y 10.000 entradas y en `sizes` con 100 y 100.000.
 Una sola repetición no permite separar ruido del sistema y regresiones.
 
+## Escáner V1 · 16 de diciembre de 2026
+
+Series release sobre `9855372` antes de cambiar el motor y con cambios
+locales después. Misma carga sintética en carpetas temporales independientes
+sobre NTFS, con calentamiento y 31 repeticiones por caso. El equipo de
+referencia figura como SSD NVMe. No se pudo verificar de nuevo el tipo físico.
+Cada celda muestra mediana / p95 en ms.
+
+| Listado ordenado | 10.000 entradas | 100.000 entradas |
+|---|---:|---:|
+| Antes | 30,980 / 32,687 | 400,748 / 454,422 |
+| Primera serie con iterador | 29,797 / 34,863 | 390,617 / 452,838 |
+| Repetición con otras validaciones en paralelo | 34,783 / 40,302 | 464,386 / 668,486 |
+| Repetición sin otras pruebas del proyecto | 34,938 / 47,315 | 591,729 / 1.289,869 |
+
+Comparación en la última serie. Ambos recorridos usan la misma carpeta,
+sin ordenar ni construir rutas completas.
+
+| Operación | Entradas | std::fs | scan |
+|---|---:|---:|---:|
+| Primera | 10.000 | 0,0346 / 0,0851 | 0,0333 / 0,0367 |
+| Básico | 10.000 | 4,303 / 7,407 | 4,425 / 7,485 |
+| Con tamaños | 10.000 | 4,637 / 6,054 | 4,221 / 4,945 |
+| Primera | 100.000 | 0,0396 / 0,0843 | 0,0803 / 0,2985 |
+| Básico | 100.000 | 48,571 / 61,448 | 123,838 / 202,797 |
+| Con tamaños | 100.000 | 44,088 / 49,687 | 145,565 / 219,227 |
+
+La primera entrada de 10.000 cumplió el objetivo de mediana inferior a
+1 ms en las tres series (0,0318, 0,0321 y 0,0333 ms). Con 100.000, el
+recorrido básico de `scan` pasó de 44,474 y 44,933 ms en las dos primeras
+series a 123,838 ms en la tercera. También empeoró `list` (+47,7 % en
+mediana y +183,8 % en p95 frente al punto de partida en la última serie).
+El orden fijo de ejecución y la variabilidad entre series impiden atribuir
+el cambio al iterador. Conviene alternar implementaciones en la misma
+carpeta y aislar la construcción de rutas y la ordenación.
+
+El CSV principal conserva su formato. El segundo CSV, con sufijo
+`-scan.csv`, contiene `first`, `basic` y `sizes` del iterador. El banco
+lo compara durante la ejecución con las filas equivalentes de `std::fs`
+y muestra los resultados adicionales en la salida de error. Para comparar
+dos históricos del iterador, usar `--compare` y `--baseline` con dos
+archivos de ese sufijo, modalidad y alcance iguales.
+
 ## Repetir y comparar
 
 Desde la raíz, `cargo bench --bench engine` permite una comprobación rápida

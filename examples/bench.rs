@@ -13,11 +13,11 @@ fn measure(label: &str, mut run: impl FnMut() -> io::Result<usize>) -> io::Resul
         let start = Instant::now();
         let n = black_box(run()?);
         *time = start.elapsed();
-        assert_eq!(n, count, "El contenido del directorio ha cambiado");
+        assert_eq!(n, count, "Directory contents changed");
     }
     times.sort_unstable();
     println!(
-        "{label} ({count}) mediana {:?}, p95 {:?}",
+        "{label} ({count}) median {:?}, p95 {:?}",
         times[15], times[29]
     );
     Ok(())
@@ -25,7 +25,7 @@ fn measure(label: &str, mut run: impl FnMut() -> io::Result<usize>) -> io::Resul
 
 fn main() -> io::Result<()> {
     let root = PathBuf::from(env::args_os().nth(1).unwrap_or_else(|| ".".into()));
-    measure("Listado ordenado con tamanos", || {
+    measure("Sorted listing with sizes", || {
         Ok(black_box(irafiles::list(&root)?).len())
     })?;
     Ok(())

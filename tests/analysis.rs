@@ -2,6 +2,7 @@
 mod analysis;
 
 const METRICS: [&str; 2] = ["median_ns", "p95_ns"];
+
 const BASE: &str = "case,n,median_ns,p95_ns\nlist,100,100,200\n";
 
 #[test]
@@ -45,7 +46,7 @@ fn zero_baseline_does_not_produce_infinite_percentages() {
     let old = BASE.replace(",200", ",0");
     let alerts = analysis::compare(&old, BASE, METRICS, 10.0).unwrap();
     assert_eq!(alerts.len(), 1);
-    assert!(alerts[0].contains("base cero"));
+    assert!(alerts[0].contains("zero baseline"));
 }
 
 #[test]

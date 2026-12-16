@@ -38,14 +38,15 @@ revisión `158fcc5`. El escenario de caché fría queda sin medir.
   para la mediana. Conservar históricos por revisión y comparar las series
   completas con los CSV de referencia sin depender de scripts externos.
 
-## 1.0 Escáner de solo lectura · siguiente paso
+## 1.0 Escáner de solo lectura · en curso
 
-- [ ] Comparar el iterador progresivo de IraFiles con las referencias equivalentes.
+- [x] Comparar el iterador progresivo de IraFiles con las referencias equivalentes.
 
-- [ ] Implementar el iterador con `std::fs`, detalle opcional y parada anticipada.
-- [ ] Adaptar `list` sin cambiar su salida ni su tratamiento de errores.
-- [ ] Probar filtros, lotes, carpetas vacías, rutas inexistentes, permisos,
-  enlaces y cambios durante la lectura.
+- [x] Implementar el iterador con `std::fs`, detalle opcional y parada anticipada.
+- [x] Adaptar `list` sin cambiar su salida ni su tratamiento de errores.
+- [x] Probar filtros, lotes, carpetas vacías, rutas inexistentes, errores
+  simulados de acceso y cambios durante la lectura.
+- [ ] Verificar acceso denegado real, enlaces y liberación de recursos en Windows.
 - [ ] Comparar con `FindFirstFileExW` y valorar `NtQueryDirectoryFile` solo
   si el perfil muestra que la enumeración sigue limitando el rendimiento.
 

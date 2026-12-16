@@ -46,7 +46,11 @@ consumo de recursos. Mantén el motor independiente de cualquier interfaz gráfi
   en ROADMAP.md y los comandos y métodos en benchmarks/README.md. Actualiza
   MEMORY.md si cambia el experimento de memoria.
 
-- Documenta en español los contratos públicos y comenta las decisiones
+- Escribe todo el código en inglés, incluidos identificadores, comentarios,
+  documentación de la API, pruebas, mensajes y ejemplos. Conserva los datos
+  Unicode necesarios para las pruebas. Responde y redacta los documentos
+  Markdown del proyecto en español.
+- Documenta los contratos públicos y comenta las decisiones
   difíciles de deducir, especialmente las que afectan a rendimiento, errores
   o seguridad. Evita repetir lo que ya expresa el código.
 

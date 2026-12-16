@@ -1,8 +1,8 @@
 use std::fmt::Write;
 use std::io;
 
-// CPU del proceso en intervalos de 100 ns. La resolución efectiva de Windows
-// puede ser mucho más gruesa, por eso acumulamos una serie completa.
+// Process CPU time uses 100 ns units. Windows may have much coarser
+// resolution, so measure the entire batch.
 #[cfg(all(windows, not(feature = "profile-memory")))]
 fn cpu() -> io::Result<u64> {
     use std::ffi::c_void;
@@ -24,8 +24,8 @@ fn cpu() -> io::Result<u64> {
         ) -> i32;
     }
     let [mut start, mut end, mut kernel, mut user] = Default::default();
-    // SAFETY: el pseudohandle corresponde al proceso actual y las cuatro
-    // salidas FILETIME apuntan a estructuras distintas con representación C.
+    // SAFETY: The pseudo-handle refers to the current process. The four
+    // FILETIME outputs point to distinct C-compatible structures.
     if unsafe {
         GetProcessTimes(
             GetCurrentProcess(),

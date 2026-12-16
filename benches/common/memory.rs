@@ -1,7 +1,7 @@
 use irafiles::Kind;
 use std::{ffi::OsString, io};
 
-// La fuente ya existe al comenzar la muestra. Se mide la copia con nombres propios.
+// Build the source before timing the copy with owned names.
 pub fn run(csv: &mut String, n: usize) -> io::Result<()> {
     let names: Vec<OsString> = (0..n).map(|i| crate::fixtures::name(i).into()).collect();
     let build = || {

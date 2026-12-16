@@ -25,7 +25,7 @@ impl Folder {
     fn sample(root: PathBuf, count: usize) -> Self {
         let items = (0..count)
             .map(|i| {
-                let prefix = ["file", "año", "東京", "📁"][i % 4];
+                let prefix = ["file", "a\u{f1}o", "\u{6771}\u{4eac}", "\u{1f4c1}"][i % 4];
                 let (kind, bytes) = match i % 5 {
                     0 => (Kind::Directory, None),
                     1 => (Kind::File, Some(0)),
@@ -103,7 +103,7 @@ use counter::measure;
 fn main() {
     for root in [
         PathBuf::from(r"C:\x"),
-        PathBuf::from(format!(r"C:\x{}", r"\segmento".repeat(24))),
+        PathBuf::from(format!(r"C:\x{}", r"\sublevel".repeat(24))),
     ] {
         let source = Folder::sample(root, 10000);
         println!("root={} bytes", source.root.as_os_str().len());

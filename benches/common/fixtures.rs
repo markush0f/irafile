@@ -1,8 +1,11 @@
 use std::{fs, io, path::PathBuf};
 
-// Cada carga es determinista. El prefijo numérico también fija el orden esperado.
+// The numeric prefix makes the expected order deterministic.
 pub fn name(i: usize) -> String {
-    format!("{i:06}-{}", ["file", "año", "東京", "📁"][i % 4])
+    format!(
+        "{i:06}-{}",
+        ["file", "a\u{f1}o", "\u{6771}\u{4eac}", "\u{1f4c1}"][i % 4]
+    )
 }
 
 pub struct Fixture {
@@ -14,7 +17,7 @@ impl Fixture {
     pub fn new(count: usize) -> io::Result<Self> {
         let root =
             std::env::temp_dir().join(format!("irafiles-bench-{}-{count}", std::process::id()));
-        // La creación exclusiva evita reutilizar una carpeta ajena o de una ejecución interrumpida.
+        // Exclusive creation avoids reusing an existing directory after an interrupted run.
         fs::create_dir(&root)?;
         let mut fixture = Self { root, created: 0 };
         for i in 0..count {
@@ -34,7 +37,7 @@ impl Fixture {
         Ok(fixture)
     }
 
-    // Retirar solo las entradas creadas, incluso si la preparación falló a medias.
+    // Remove only the entries created so far, even after partial setup.
     pub fn clean(&mut self) -> io::Result<()> {
         while self.created > 0 {
             let i = self.created - 1;
@@ -55,7 +58,7 @@ impl Drop for Fixture {
         if (self.created > 0 || self.root.exists())
             && let Err(e) = self.clean()
         {
-            eprintln!("No se pudo limpiar {:?}: {e}", self.root);
+            eprintln!("Could not clean up {:?}: {e}", self.root);
         }
     }
 }

@@ -1,42 +1,33 @@
 # IraFiles · Estado al 16 de diciembre de 2026
 
-**Fase 0.3 completada con caché caliente. La siguiente tarea es implementar
-el iterador de solo lectura del Scanner V1.** La biblioteca actual solo ofrece
-el listado completo y ordenado mediante [list](src/lib.rs).
+**Fase 1.0 en curso.** El iterador de solo lectura y la adaptación de
+`list` están implementados. Consultar Git para comprobar la revisión y los
+cambios locales antes de editar.
 
 ## Por dónde continuar
 
-1. Añadir en `tests/scan.rs` pruebas para carpeta vacía, ruta inexistente,
-   nombres Unicode, archivos de cero bytes y parada tras la primera entrada.
-   Comprobar el contenido sin asumir el orden del sistema de archivos.
-2. Implementar `scan` con `std::fs::read_dir` según el
-   [contrato del escáner](ARCHITECTURE.md). Devolver errores de apertura al
-   crear el iterador y errores de lectura al consumirlo. Ofrecer nombre y tipo
-   con tamaños opcionales. Soltar el iterador debe liberar el recorrido.
-3. Adaptar `list` conservando las garantías de [sus pruebas](tests/list.rs).
-   Comparar el iterador con las operaciones equivalentes de la biblioteca
-   estándar y revisar los criterios restantes del [plan](ROADMAP.md).
+1. Verificar en Windows la liberación del identificador de directorio al
+   cancelar y el acceso denegado real en una carpeta temporal controlada.
+   Ejecutar `cargo test --test scan dangling_link_is_not_followed -- --ignored`
+   donde se permita crear enlaces. Este entorno devolvió el error 1314.
+2. Revisar los criterios de [fase 1.0](ROADMAP.md) antes de evaluar API
+   nativas. Quedan fuera del alcance la interfaz, el índice y las escrituras.
 
-## Decisiones vigentes
+## Decisiones
 
-- Usar Rust y la biblioteca estándar como punto de partida. La raíz compartida
-  reduce la memoria al recorrer rutas profundas según el [experimento](MEMORY.md).
-  Falta aplicar esa representación al escáner.
-- Mantener la interfaz gráfica, la indexación y las escrituras fuera de esta
-  fase. Evaluar las API nativas de Windows cuando haya mediciones comparables.
-- Documentar en español y añadir pruebas con cada cambio según [AGENTS.md](AGENTS.md).
+- El código, la documentación Rust, las pruebas y los mensajes se escriben
+  en inglés. Los Markdown del proyecto y la conversación siguen en español.
+- Falta comparar la ordenación por ruta y por nombre en la misma carpeta.
+- [scan](src/scan.rs) usa `std::fs::read_dir` y comparte la raíz prestada
+  para evitar construir rutas completas al enumerar. Cada nombre es nativo.
+  `scan_filtered` filtra antes de consultar tamaños. Los fallos de apertura
+  son inmediatos y cada fallo posterior llega como elemento del iterador.
+- [list](src/lib.rs) conserva su API, orden y primer error. El banco guarda
+  los resultados de `scan` por separado para conservar las referencias CSV.
 
 ## Verificación y límites
 
-La revisión `1ef7bc3` incluye el banco de pruebas, el análisis estadístico y
-las referencias CSV. Pasaron 14 pruebas con `cargo test`, el formato y Clippy.
-Se ejecutaron las series completas de tiempos y asignaciones. Los históricos
-locales en `benchmarks/history/` se excluyen de Git deliberadamente.
-
-La referencia de `list` con 100.000 entradas fue de 478 ms de mediana.
-Las seis alertas de tiempos de la repetición afectaron a operaciones de
-`std::fs`. La caché fría sigue sin medir. Consultar el
-[procedimiento y los resultados](benchmarks/README.md) antes de comparar.
-
-No quedan cambios de la fase 0.3 pendientes de commit. Al retomar, comprobar
-el estado real con `git status --short --branch`.
+Pasaron formato, Clippy, 20 pruebas y ambos benchmarks rápidos.
+Una prueba de enlaces quedó omitida en Windows. Los errores de permisos
+se simularon. No se midió caché fría. Cargo avisó de que no pudo resolver
+la ruta de la carpeta del usuario sin impedir las validaciones.

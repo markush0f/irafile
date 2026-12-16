@@ -35,8 +35,8 @@ fn git(args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-// Mantener las ejecuciones locales separadas de las referencias versionadas.
-fn save(csv: &str, full: bool) -> io::Result<()> {
+// Keep local runs separate from versioned baselines.
+fn save(csv: &str, full: bool, suffix: &str) -> io::Result<()> {
     use io::Write;
     let mut revision = git(&["rev-parse", "HEAD"]).unwrap_or_else(|| "unknown".into());
     if !git(&["status", "--porcelain"]).is_some_and(|s| s.is_empty()) {
@@ -49,9 +49,9 @@ fn save(csv: &str, full: bool) -> io::Result<()> {
         .map_err(io::Error::other)?
         .as_nanos();
     let scope = if full { "full" } else { "quick" };
-    let path = dir.join(format!("{timestamp}-{scope}-{}.csv", MODE.0));
+    let path = dir.join(format!("{timestamp}-{scope}-{}{suffix}.csv", MODE.0));
     fs::File::create_new(&path)?.write_all(csv.as_bytes())?;
-    eprintln!("Guardado en {}", path.display());
+    eprintln!("Saved to {}", path.display());
     Ok(())
 }
 
@@ -64,7 +64,7 @@ fn main() -> io::Result<()> {
     let invalid = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "Uso: [--full | --compare CSV] [--baseline CSV] [--threshold porcentaje]",
+            "Usage: [--full | --compare CSV] [--baseline CSV] [--threshold percent]",
         )
     };
     while let Some(arg) = args.next() {
@@ -89,17 +89,28 @@ fn main() -> io::Result<()> {
     let csv = if let Some(path) = current {
         fs::read_to_string(path)?
     } else {
-        // La prueba rápida evita generar cien mil archivos con cargo test --all-targets.
+        // Keep cargo test --all-targets from creating 100,000 files.
         let mut csv = format!("{}\n", MODE.1);
+        let mut scan_csv = csv.clone();
         for n in [0, 100, 1000, 10000, 100000] {
             if full || n <= 100 {
-                scanner::run(&mut csv, n)?;
+                scanner::run(&mut csv, &mut scan_csv, n)?;
             }
         }
         memory::run(&mut csv, if full { 1_000_000 } else { 1_000 })?;
         print!("{csv}");
+        eprintln!("Scan results\n{scan_csv}");
         if !cfg!(debug_assertions) {
-            save(&csv, full)?;
+            save(&csv, full, "")?;
+            save(&scan_csv, full, "-scan")?;
+        }
+        let reference = csv
+            .lines()
+            .filter(|line| !line.starts_with("list,") && !line.starts_with("memory,"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for alert in analysis::compare(&reference, &scan_csv, MODE.2, threshold)? {
+            eprintln!("scan vs std::fs: {alert}");
         }
         if !full {
             return Ok(());
@@ -107,10 +118,7 @@ fn main() -> io::Result<()> {
         csv
     };
     let alerts = analysis::compare(&fs::read_to_string(baseline)?, &csv, MODE.2, threshold)?;
-    eprintln!(
-        "{} cambios por encima del {threshold}% para revisar",
-        alerts.len()
-    );
+    eprintln!("{} changes above {threshold}% to review", alerts.len());
     for alert in alerts {
         eprintln!("{alert}");
     }

@@ -17,11 +17,11 @@ fn record(bytes: usize) {
     PEAK.fetch_max(live, Relaxed);
 }
 
-// SAFETY: Se delegan las operaciones a System sin cambiar punteros ni
-// alineaciones. Los contadores son atómicos y no asignan memoria.
+// SAFETY: Forward operations to System with unchanged pointers and
+// alignment. Atomic counters do not allocate memory.
 unsafe impl GlobalAlloc for Counter {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: El llamante proporciona un layout válido para GlobalAlloc.
+        // SAFETY: The caller provides a valid GlobalAlloc layout.
         let ptr = unsafe { System.alloc(layout) };
         if !ptr.is_null() {
             record(layout.size());
@@ -30,13 +30,13 @@ unsafe impl GlobalAlloc for Counter {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: System recibió la reserva original con el mismo layout.
+        // SAFETY: System allocated the original block with the same layout.
         unsafe { System.dealloc(ptr, layout) };
         LIVE.fetch_sub(layout.size(), Relaxed);
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        // SAFETY: Se conservan el puntero, layout y tamaño del contrato original.
+        // SAFETY: Preserve the caller's pointer, layout and requested size.
         let new = unsafe { System.realloc(ptr, layout, size) };
         if !new.is_null() {
             LIVE.fetch_sub(layout.size(), Relaxed);
@@ -46,7 +46,7 @@ unsafe impl GlobalAlloc for Counter {
     }
 }
 
-// Medir en un único hilo. No imprimir ni reservar datos de control en la muestra.
+// Measure on one thread. Keep logging and bookkeeping allocations outside the sample.
 pub fn profile<T>(work: impl FnOnce() -> T) -> (usize, usize, usize) {
     let base = LIVE.load(Relaxed);
     PEAK.store(base, Relaxed);

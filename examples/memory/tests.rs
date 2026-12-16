@@ -10,13 +10,13 @@ fn empty_folder_preserves_root() {
 
 #[test]
 fn reconstructed_entries_preserve_names_types_and_sizes() {
-    let root = PathBuf::from("segmento/".repeat(24)).join("año");
+    let root = PathBuf::from("sublevel/".repeat(24)).join("a\u{f1}o");
     let cases = [
-        ("東京", Kind::Directory, None),
-        ("vacío.txt", Kind::File, Some(0)),
-        ("📁.bin", Kind::File, Some(u64::from(u32::MAX) + 1)),
-        ("enlace", Kind::Symlink, None),
-        ("otro", Kind::Other, None),
+        ("\u{6771}\u{4eac}", Kind::Directory, None),
+        ("empty.txt", Kind::File, Some(0)),
+        ("\u{1f4c1}.bin", Kind::File, Some(u64::from(u32::MAX) + 1)),
+        ("link", Kind::Symlink, None),
+        ("other", Kind::Other, None),
     ];
     let source = Folder {
         root: root.clone(),
