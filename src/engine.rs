@@ -416,7 +416,7 @@ impl Engine {
             #[cfg(windows)]
             if !refresh
                 && let Some(cache) = &path
-                && let Ok(index) = Index::load(&root, cache)
+                && let Ok(index) = Index::load_until(&root, cache, || flag.load(Ordering::Acquire))
             {
                 return Ok(Arc::new(index));
             }
@@ -427,7 +427,7 @@ impl Engine {
             let index = Index::build_until(&root, || flag.load(Ordering::Relaxed))?;
             #[cfg(windows)]
             if let Some(cache) = path {
-                index.save(cache)?;
+                index.save_until(&cache, || flag.load(Ordering::Acquire))?;
             }
             Ok(Arc::new(index))
         })

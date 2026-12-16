@@ -39,8 +39,8 @@ en [benchmarks](benchmarks/README.md).
 ## Validación
 
 Pasaron formato, Clippy ordinario y con todas las características,
-documentación con advertencias como errores, 57 pruebas en debug y release,
-55 con todas las características y dos
+documentación con advertencias como errores, 58 pruebas en debug y release,
+56 con todas las características y dos
 pruebas opcionales de vídeo AVI y USN por archivo. Se ejecutaron las dos
 series rápidas, el ejemplo release sobre src y las consultas sintéticas.
 Las comparaciones de refresco y listado Win32 son anteriores.
@@ -48,8 +48,12 @@ Las pruebas de refresco pasaron 20 repeticiones en release antes de añadir
 la reconciliación forzada. Verifican renombrados, cambios simultáneos,
 persistencia, remapeo de padres y la alternativa de recorrido completo.
 Se comprobaron BMP, invalidación, saturación simulada de red, cancelación,
-conflictos y lectura de caché dañada. Las series interactivas y del millón
-son anteriores al último ajuste de búfer. La nueva prueba de 31 procesos
+conflictos y lectura de caché dañada. Repetir con un millón de entradas
+reales dio 4,60 ms de mediana y 6,82 ms de p95 para 250.000 coincidencias.
+Después se cambió la persistencia a bloques de 64 KiB. En 100.000 registros
+el pico de guardado bajó de 7,47 MB a 67 KB y el de lectura de 9,70 MB
+a 4,82 MB. Empeoraron los p95. Pasaron cancelación de guardado y lectura,
+CRC de varios bloques y truncamiento. La prueba anterior de 31 procesos
 midió 14,66 ms hasta recibir la primera entrada con caché caliente.
 Una vista y 32 vistas de la misma raíz dieron 10,83 MB de RAM residente
 mediana con 10.000 entradas. Consultar MEMORY.md para el alcance.

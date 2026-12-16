@@ -41,6 +41,23 @@ frente a 364 del lector estándar. Se mide el asignador Rust y se excluyen
 los búferes del sistema. Ambos listados completos alcanzaron 133.220.274
 bytes de pico. Los nombres sobreviven al iterador sin retener su búfer.
 
+## Persistencia por bloques
+
+Se usó el contador de asignaciones de Rust con 100.000 nombres sintéticos
+y una caché de aproximadamente 4,95 MB. Las cifras excluyen el índice
+de origen y la caché del sistema. [Control](benchmarks/2026-12-16/cache-control.csv)
+y [confirmación](benchmarks/2026-12-16/cache-confirm.csv) con el mismo banco.
+
+| Operación | Pico inicial | Pico por bloques | Retenido al terminar |
+|---|---:|---:|---:|
+| Guardar | 7.471.407 B | 66.863 B | 0 B |
+| Leer | 9.700.113 B | 4.815.580 B | 4.750.044 B |
+
+El guardado evita una copia completa y la lectura solo suma 65.536 bytes al
+índice retenido con estos nombres. Las llamadas al asignador para guardar
+bajaron de 32 a 13. La serie real de un millón de nombres es anterior a
+la persistencia por bloques.
+
 ## Actualización por ramas
 
 Durante una actualización selectiva conviven las dos vistas, una tabla

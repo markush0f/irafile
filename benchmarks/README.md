@@ -1,5 +1,33 @@
 # Referencia de rendimiento de IraFiles
 
+## Persistencia por bloques · 16 de diciembre de 2026
+
+`cargo bench --bench engine --features profile-memory -- --cache --full`
+usa 100.000 registros sintéticos o 1.000 sin `--full`. Se guarda con
+sincronización y publicación, se vuelve a cargar y se comprueba cada
+nombre fuera del intervalo. Una ronda de calentamiento y 31 muestras
+por operación en release, NTFS local y caché caliente. Tipo de unidad
+sin reconfirmar. El perfil de asignaciones usa pasadas separadas.
+
+| Operación | [Control 36fd58d](2026-12-16/cache-control.csv) mediana / p95 | [Por bloques](2026-12-16/cache-confirm.csv) mediana / p95 |
+|---|---:|---:|
+| Guardar | 8,82 / 10,90 ms | 8,53 / 12,60 ms |
+| Leer | 12,65 / 14,46 ms | 12,53 / 15,74 ms |
+
+El control se compiló por separado con el mismo banco. El p95 empeoró
+en ambas operaciones. Se conserva el cambio por la [reducción de memoria](../MEMORY.md).
+La [primera serie](2026-12-16/cache-before.csv) coincidió con limpieza
+de la prueba del millón y se excluye de la comparación principal. Se
+conservan también [escritura](2026-12-16/cache-write.csv), [lectura](2026-12-16/cache-stream.csv)
+y [repetición](2026-12-16/cache-final.csv).
+
+En la [prueba real con un millón de entradas](2026-12-16/simd-million.csv),
+la búsqueda parcial de `-file` tardó 4,60 ms de mediana y 6,82 de p95 frente
+a 12,47 y 14,87 ms de la [serie anterior](2026-12-16/packed-scale.csv).
+Se usó `--scale --full` con perfil de asignaciones antes de cambiar la
+persistencia. La compilación de esa serie contiene el filtro SSE2 y precede
+a los cambios de comodines. La búsqueda exacta mantuvo 3,7 µs de mediana.
+
 ## Subcadenas y comodines · 16 de diciembre de 2026
 
 `cargo bench --bench engine -- --queries --full` crea una caché sintética

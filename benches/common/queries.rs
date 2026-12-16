@@ -1,5 +1,7 @@
 use crate::fixtures::name;
-use irafiles::{Index, Query};
+use irafiles::Index;
+#[cfg(not(feature = "profile-memory"))]
+use irafiles::Query;
 use std::{fmt::Write, hint::black_box, io, time::Instant};
 
 // Generate a deterministic flat IRAFIDX1 cache to exercise the production
@@ -36,6 +38,50 @@ fn snapshot(n: usize) -> io::Result<Index> {
     Index::load(dir.path(), path)
 }
 
+#[cfg(all(windows, feature = "profile-memory"))]
+pub fn cache(full: bool) -> io::Result<String> {
+    let n = if full { 100_000 } else { 1_000 };
+    let index = snapshot(n)?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("snapshot");
+    let mut samples = [[0u128; 31]; 2];
+    for round in 0..32 {
+        let start = Instant::now();
+        index.save(&path)?;
+        let save = start.elapsed().as_nanos();
+        let start = Instant::now();
+        let loaded = black_box(Index::load(index.root(), &path)?);
+        let load = start.elapsed().as_nanos();
+        assert_eq!(loaded.len(), n);
+        assert!(
+            loaded
+                .search(Default::default())
+                .enumerate()
+                .all(|(i, hit)| hit.name() == name(i).as_str())
+        );
+        if round != 0 {
+            samples[0][round - 1] = save;
+            samples[1][round - 1] = load;
+        }
+    }
+    let save = crate::counter::profile(|| index.save(&path).unwrap());
+    let load = crate::counter::profile(|| Index::load(index.root(), &path).unwrap());
+    let mut out = String::from("case,n,median_ns,p95_ns,calls,retained_bytes,peak_bytes\n");
+    for ((label, (calls, retained, peak)), mut row) in
+        [("save", save), ("load", load)].into_iter().zip(samples)
+    {
+        row.sort_unstable();
+        writeln!(
+            out,
+            "{label},{n},{},{},{calls},{retained},{peak}",
+            row[15], row[29]
+        )
+        .unwrap();
+    }
+    Ok(out)
+}
+
+#[cfg(not(feature = "profile-memory"))]
 pub fn run(full: bool) -> io::Result<String> {
     let n = if full { 1_000_000 } else { 1000 };
     let index = snapshot(n)?;

@@ -122,8 +122,14 @@ del árbol. Rechaza vistas parciales. Usa un temporal en el mismo directorio
 con `tempfile`, sincroniza el archivo y lo publica. Un destino con cabecera
 IRAFIDX1 se considera reemplazable. El formato admite hasta 1 GiB, guarda
 UTF-8 o unidades UTF-16 y protege el contenido con CRC32 mediante
-`crc32fast`. `Index::load` valida la raíz, los nombres, los padres y el
-orden. El CRC no autentica datos. Nunca usar la caché como autorización.
+`crc32fast`. Se mantiene el formato IRAFIDX1. En escritura y lectura se
+procesan bloques de 64 KiB con CRC acumulado. Los campos que cruzan el
+límite conservan sus bytes pendientes. Un nombre grande puede ampliar el
+búfer. `Index::load` valida la raíz, los nombres, los padres y el orden.
+Solo publica después de verificar longitud y CRC. El CRC no autentica
+datos. Nunca usar la caché como autorización. Las tareas comprueban
+cancelación por bloque de escritura, antes de publicar y cada 1.024
+elementos durante la carga. Una cancelación no borra el índice previo.
 `Engine::index` puede abrir una vista antigua. Solicitar refresh para
 reconstruirla. Si falla la publicación se devuelve el error.
 

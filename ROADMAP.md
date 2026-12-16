@@ -96,7 +96,7 @@ Los [resultados](benchmarks/README.md) incluyen regresiones y alcance.
 
 | Fase | Entregado | Comprobación pendiente |
 |---|---|---|
-| 7 | Índice persistente con validación y publicación por temporal | Simular corte de corriente y medir lectura en frío |
+| 7 | Índice por bloques, CRC incremental y publicación por temporal con cancelación | Simular corte de corriente y medir lectura en frío |
 | 8 | Avisos, actualización selectiva por ramas, USN por archivo y lector de diario V2 | Validar rotación real y reconciliación incremental por identificador |
 | 9 | Enumeración opcional de MFT por páginas | Medir en volumen de pruebas con permisos y enlaces duros antes de integrarla |
 | 10 | Prefijos binarios, comodines y filtros cancelables en segundo plano | Comparar búsquedas equivalentes con Windows Search |

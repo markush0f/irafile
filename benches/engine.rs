@@ -18,7 +18,7 @@ mod memory;
 mod metrics;
 #[path = "common/paths.rs"]
 mod paths;
-#[cfg(all(windows, not(feature = "profile-memory")))]
+#[cfg(windows)]
 #[path = "common/queries.rs"]
 mod queries;
 #[cfg(all(windows, not(feature = "profile-memory")))]
@@ -110,6 +110,7 @@ fn main() -> io::Result<()> {
             | "--resident"
             | "--refresh"
             | "--queries"
+            | "--cache"
             | "--scale"
             | "--diagnose"
             | "--windows"
@@ -147,6 +148,8 @@ fn main() -> io::Result<()> {
             "--refresh" => refresh::run(full)?,
             #[cfg(all(windows, not(feature = "profile-memory")))]
             "--queries" => queries::run(full)?,
+            #[cfg(all(windows, feature = "profile-memory"))]
+            "--cache" => queries::cache(full)?,
             _ => {
                 return Err(io::Error::other(
                     "Unsupported mode for this platform or feature set",

@@ -1,0 +1,3 @@
+case,n,median_ns,p95_ns,calls,retained_bytes,peak_bytes
+save,100000,8966100,13450400,13,0,66863
+load,100000,12434700,14145500,7,4750044,4815580
