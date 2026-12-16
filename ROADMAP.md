@@ -85,7 +85,8 @@ de árboles y atributos de seguridad.
 | 5.0 | Copiar, mover, renombrar y eliminar | Probar conflictos, interrupciones y recuperación en datos desechables. Verificar el contenido de las copias. |
 | 6.0 | Optimización según los perfiles obtenidos | Medir el efecto de cada cambio por separado y conservar una referencia reproducible. |
 
-La fase 6 incluye comparación con Win32, reserva de capacidad y agrupación
+La fase 6 incluye crecimiento del búfer NT según ocupación,
+comparación con Win32, reserva de capacidad y agrupación
 previa. En Windows el escáner intenta primero `NtQueryDirectoryFile` y
 mantiene disponible la implementación estándar. No se ha aislado el efecto
 de SIMD ni certificado el rendimiento con caché fría o en red.

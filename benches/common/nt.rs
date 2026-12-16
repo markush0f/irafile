@@ -9,7 +9,7 @@ pub fn walk(
     rest: usize,
     mut visit: impl FnMut((OsString, Kind, Option<u64>)) -> bool,
 ) -> io::Result<()> {
-    for item in records::Directory::open(root, first, rest)? {
+    for item in records::Directory::open(root, first, rest, false)? {
         let item = item?;
         if item.reparse {
             return Err(io::ErrorKind::InvalidData.into());

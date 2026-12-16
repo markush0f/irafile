@@ -74,13 +74,14 @@ pub struct Directory {
     dir: std::fs::File,
     storage: Vec<u64>,
     rest: usize,
+    adaptive: bool,
     offset: usize,
     end: usize,
     finished: bool,
 }
 
 impl Directory {
-    pub fn open(root: &Path, first: usize, rest: usize) -> io::Result<Self> {
+    pub fn open(root: &Path, first: usize, rest: usize, adaptive: bool) -> io::Result<Self> {
         if [first, rest]
             .iter()
             .any(|&n| !(4096..=65536).contains(&n) || !n.is_multiple_of(8))
@@ -96,6 +97,7 @@ impl Directory {
             dir,
             storage: vec![0u64; first / 8],
             rest,
+            adaptive,
             offset: 0,
             end: 0,
             finished: false,
@@ -106,7 +108,11 @@ impl Directory {
     }
 
     fn refill(&mut self, restart: bool) -> io::Result<()> {
-        if !restart {
+        // A sparse batch often precedes EOF. Keep probing with the current
+        // buffer until a dense batch justifies growing it. Only NT signals EOF.
+        let current = self.storage.len() * 8;
+        if !restart && (!self.adaptive || (current < self.rest && self.end * 2 >= current * 3 / 4))
+        {
             self.storage.resize(self.rest / 8, 0);
         }
         let length = self.storage.len() * 8;
@@ -177,5 +183,29 @@ impl Iterator for Directory {
             self.finished = true;
         }
         result.transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sparse_batches_keep_small_storage_and_dense_batches_grow() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        for count in [0, 1, 128] {
+            for i in 0..count {
+                std::fs::write(root.path().join(format!("entry-{i}")), [])?;
+            }
+            let mut reader = super::Directory::open(root.path(), 4096, 32768, true)?;
+            assert_eq!(reader.storage.len() * 8, 4096);
+            let total = reader
+                .by_ref()
+                .try_fold(0, |n, entry| entry.map(|_| n + 1))?;
+            assert_eq!(total, count);
+            assert_eq!(
+                reader.storage.len() * 8,
+                if count < 2 { 4096 } else { 32768 }
+            );
+        }
+        Ok(())
     }
 }

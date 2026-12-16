@@ -216,8 +216,10 @@ libera el lector, entrega `Interrupted` una vez y termina. Una llamada al
 sistema ya en curso puede tardar en completarse.
 
 El módulo [NT](src/scan/nt.rs) usa los enlaces WDK de `windows-sys`.
-Abre un identificador síncrono, lee 4 KiB al abrir y amplía a 32 KiB al
-pedir el siguiente lote. Al soltar el iterador se liberan el archivo y el
+Abre un identificador síncrono y lee 4 KiB al abrir. Si se ocupó al menos
+el 75 % del búfer, reserva 32 KiB para la próxima consulta. Con menos
+ocupación vuelve a consultar con 4 KiB. Solo la respuesta de NT indica
+fin de directorio. Al soltar el iterador se liberan el archivo y el
 búfer. No hay lectura en segundo plano. Los registros ya incluyen tamaños.
 Se validan los límites, longitudes y desplazamientos antes de convertir
 UTF-16 a nombres nativos. Se omiten los componentes punto y punto doble.

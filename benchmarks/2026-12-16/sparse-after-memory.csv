@@ -1,0 +1,7 @@
+case,n,calls,retained_bytes,peak_bytes
+first,0,2,0,4096
+basic,0,2,0,4096
+sizes,0,2,0,4096
+first,100,3,4107,4107
+basic,100,178,0,32788
+sizes,100,178,0,32788

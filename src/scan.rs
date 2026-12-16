@@ -115,8 +115,8 @@ pub fn scan_until<'a>(
     {
         let native = match backend {
             Backend::Standard => None,
-            Backend::Auto => nt::Directory::open(root, 4096, 32768).ok(),
-            Backend::Native => Some(nt::Directory::open(root, 4096, 32768)?),
+            Backend::Auto => nt::Directory::open(root, 4096, 32768, true).ok(),
+            Backend::Native => Some(nt::Directory::open(root, 4096, 32768, true)?),
         };
         if let Some(dir) = native {
             return Ok(Reader::Native(native_entries(

@@ -8,7 +8,9 @@ en [benchmarks](benchmarks/README.md).
 
 - El escáner NT adapta el búfer de 4 a 32 KiB y conserva la alternativa
   estándar. La última mediana de listado ordenado de 100.000 entradas fue
-  41,41 ms frente a 53,35 de FindFirstFileExW. Hay regresiones en carpetas
+  44,41 ms frente a 54,84 de FindFirstFileExW. Un primer lote por debajo
+  del 75 % conserva los 4 KiB para consultar el siguiente. El pico en vacío
+  bajó un 87,5 %. Hay regresiones en carpetas
   pequeñas y en el p95 de primera entrada con 10.000 nombres.
 - El índice recursivo estándar retiene 47,50 bytes por entrada en la
   serie de un millón. Permite persistencia, filtros y comodines. Una copia
@@ -25,7 +27,9 @@ en [benchmarks](benchmarks/README.md).
 
 ## Validación
 
-Pasaron formato, Clippy ordinario y con todas las características,
+Tras ajustar el lector pasaron formato, Clippy, pruebas, las dos series
+rápidas, el ejemplo y la comparación grande. En la entrega anterior pasaron
+formato, Clippy ordinario y con todas las características,
 documentación con advertencias como errores, 50 pruebas en debug y release,
 48 con todas las características y una prueba opcional de vídeo AVI.
 Se comprobaron BMP, invalidación, saturación simulada de red, cancelación,

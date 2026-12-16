@@ -8,7 +8,13 @@ el listado real. Las cifras de abajo corresponden al experimento sintético.
 
 ## Enumeración NT de un millón de entradas
 
-El lector reserva 4 KiB al abrir y 32 KiB al solicitar el siguiente lote.
+El lector de la serie original reservaba 4 KiB al abrir y 32 KiB al solicitar
+el siguiente lote. Ahora exige una ocupación mínima del 75 % para crecer.
+En carpetas vacías la [serie inicial](benchmarks/2026-12-16/sparse-before-memory.csv)
+registró tres llamadas y 32.768 bytes de pico. La [nueva serie](benchmarks/2026-12-16/sparse-after-memory.csv)
+registró dos llamadas y 4.096 bytes. Con 100 entradas la lectura con
+tamaños mantuvo 32.788 bytes. El millón no se repitió para este ajuste.
+
 El [perfil de asignaciones](benchmarks/2026-12-16/million-allocations.csv)
 registró 32.788 bytes de pico adicional durante el recorrido sin ordenar
 frente a 364 del lector estándar. Se mide el asignador Rust y se excluyen

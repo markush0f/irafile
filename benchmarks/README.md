@@ -1,5 +1,24 @@
 # Referencia de rendimiento de IraFiles
 
+## Crecimiento del búfer NT según ocupación · 16 de diciembre de 2026
+
+En Windows NTFS con calentamiento, release y 31 rondas, repetir
+`cargo bench --bench engine` y la variante `--features profile-memory`.
+Tipo físico sin reconfirmar. Solo cambia el lector de producción. Los
+controles de `--batches --full` conservan sus tamaños y transiciones.
+
+| Recorrido con tamaños, mediana / p95 | [Antes](2026-12-16/sparse-before.csv) | [Después](2026-12-16/sparse-after.csv) | [Repetición](2026-12-16/sparse-repeat.csv) |
+|---|---:|---:|---:|
+| Vacío | 32,3 / 66,9 µs | 27,9 / 31,9 µs | 30,3 / 45,5 µs |
+| 100 entradas | 64,3 / 68,8 µs | 86,4 / 160,5 µs | 71,2 / 106,0 µs |
+
+Conservamos el cambio por la [reducción del pico](../MEMORY.md) en
+directorios vacíos. Hay regresión de latencia con 100 entradas en las dos
+series. En la [prueba grande](2026-12-16/sparse-full.csv), 100.000
+entradas ordenadas tardaron 44,41 ms de mediana y 53,42 de p95 frente
+a 54,84 y 63,56 ms de Win32. La mediana empeoró respecto a los 41,41 ms
+anteriores. El control split32 también pasó de 40,85 a 42,92 ms.
+
 ## Motor asíncrono e índice compacto · 16 de diciembre de 2026
 
 Series release sobre `3c99c77` con cambios locales. Temporales NTFS,
