@@ -6,6 +6,40 @@ en [benchmarks](benchmarks/README.md).
 
 ## Estado
 
+- `ui/build.ps1 -Watch` compila en debug y abre una copia temporal de la
+  aplicación. Al cambiar una fuente o un manifiesto, recompila y sustituye
+  la ventana solo si Cargo termina correctamente. Se verificaron dos
+  arranques y el cierre de la primera ventana al detectar un archivo nuevo
+  en `ui/src/`. El reinicio recupera la carpeta inicial del comando.
+
+- La fila seleccionada se distingue por el fondo, con el mismo margen
+  izquierdo que las demás filas.
+
+- Barra de comandos de solo lectura bajo la ruta. Se quitaron los
+  cambios de fondo y de cursor al pasar el puntero. Los botones de ordenación
+  muestran el criterio y el sentido activos. Detalles abre una franja
+  con la ruta, el tipo y el tamaño de la selección. Se comprobó Detalles
+  al seleccionar una carpeta en Windows. Pasaron formato, Clippy, prueba
+  de pestaña y compilación release. Queda probar a distintas escalas.
+
+- Interfaz GPUI compacta sin marca. El título muestra la carpeta y se
+  eliminó el encabezado repetido para ganar dos filas a 1080 × 694.
+  Transiciones de 150 ms al abrir pestañas y copiar. Se descartó animar
+  cada cambio de pestaña por el consumo de CPU observado.
+  Pasaron formato, Clippy sin avisos, prueba de pestaña y compilación
+  release de `ui/`. Se revisaron capturas de Windows.
+- La pestaña activa comparte fondo con la barra de navegación y se une
+  mediante curvas de 10 px. Se trasladó la animación del subrayado al icono.
+  Se comprobó la unión con dos pestañas en Windows y se repitieron las
+  validaciones de UI. Queda revisar el desbordamiento con muchas pestañas.
+- Comprobación exploratoria anterior al ajuste de las curvas, con dos pestañas de la raíz del proyecto
+  (17 entradas, unidad y caché sin caracterizar). Cinco tandas de ocho
+  cambios separados por 300 ms. CPU del proceso por tanda en release,
+  mediana y p95 por rango más próximo, 46,875 y 93,75 ms en la versión
+  original y 46,875 y 62,5 ms ahora. Muestra pequeña y resolución de
+  15,625 ms. No mide latencia, GPU ni el coste de las transiciones.
+  Queda validar la confirmación de copia y medir fotogramas a varias escalas.
+
 - Primera [ventana GPUI](ui/README.md) en un paquete separado. Desde la
   raíz, `.\ui\build.ps1 -Run` abre la carpeta de trabajo. Se probaron
   compilación, arranque de la ventana en Windows y lógica de pestaña.

@@ -125,6 +125,9 @@ mantienen separadas de la interfaz gráfica.
 
 La [primera ventana GPUI](ui/README.md) incluye navegación por pestañas,
 historial, accesos rápidos, filtro del nivel actual, lista virtualizada
-y ordenación por nombre y tamaño. Falta validar visualmente los controles,
+y ordenación por nombre y tamaño. La barra de comandos reúne las acciones
+de navegación y los detalles de la selección. Se revisaron la vista compacta sin marca
+y la alternancia entre pestañas. Hay transiciones al abrir pestañas y copiar.
+Falta validar el foco y la selección a distintas escalas,
 medir presentación y desplazamiento y exponer búsqueda recursiva,
 miniaturas y operaciones de escritura con sus correspondientes garantías.

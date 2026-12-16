@@ -21,6 +21,10 @@ struct Explorer {
     focus: FocusHandle,
     tabs: Vec<Tab>,
     active: usize,
+    title_root: PathBuf,
+    animate_tab: bool,
+    copied: bool,
+    show_details: bool,
     pins: Vec<Place>,
     drives: Vec<Place>,
     edit: Edit,
@@ -44,6 +48,7 @@ enum Action {
     Address,
     Reset,
     CopyPath,
+    ToggleDetails,
     Order(Sort),
     Activate(usize),
     Select(usize),
@@ -56,12 +61,16 @@ impl Explorer {
         let engine =
             Engine::new(64 << 20, Duration::from_secs(8)).expect("Failed to initialize engine");
         let (pins, drives) = platform::places();
-        let tabs = vec![Tab::new(root, &engine)];
+        let tabs = vec![Tab::new(root.clone(), &engine)];
         Self {
             engine,
             focus,
             tabs,
             active: 0,
+            title_root: root,
+            animate_tab: true,
+            copied: false,
+            show_details: false,
             pins,
             drives,
             edit: Edit::None,
@@ -79,8 +88,11 @@ impl Explorer {
         self.focus.focus(window);
         self.edit = Edit::None;
         self.message = None;
+        self.copied = false;
         self.replace = false;
         let tab = &mut self.tabs[self.active];
+        // Switching existing tabs should never start a frame loop.
+        self.animate_tab = matches!(action, Action::NewTab);
         match action {
             Action::Visit(path) => tab.navigate(path, &self.engine),
             Action::Back => tab.history(true, &self.engine),
@@ -133,8 +145,10 @@ impl Explorer {
                 cx.write_to_clipboard(ClipboardItem::new_string(
                     path.to_string_lossy().into_owned(),
                 ));
+                self.copied = true;
                 self.message = Some("Path copied".into());
             }
+            Action::ToggleDetails => self.show_details = !self.show_details,
             Action::Order(sort) => {
                 tab.descending = if sort == tab.sort {
                     !tab.descending
@@ -162,6 +176,10 @@ impl Explorer {
                     }
                 }
             }
+        }
+        if self.title_root != self.tab().root {
+            self.title_root = self.tab().root.clone();
+            window.set_window_title(&browser::label(&self.tab().root));
         }
         cx.notify();
     }
@@ -280,7 +298,7 @@ fn main() {
         cx.open_window(
             WindowOptions {
                 titlebar: Some(TitlebarOptions {
-                    title: Some("IraFiles".into()),
+                    title: Some(browser::label(&root).into()),
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
