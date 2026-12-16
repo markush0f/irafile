@@ -1,10 +1,17 @@
 # IraFiles · 16 de diciembre de 2026
 
-Motor de Windows sin interfaz. Consultar Git para la revisión y cambios
+Motor de Windows y aplicación GPUI independiente. Consultar Git para la revisión y cambios
 locales. Contratos en [arquitectura](ARCHITECTURE.md) y series reproducibles
 en [benchmarks](benchmarks/README.md).
 
 ## Estado
+
+- Primera [ventana GPUI](ui/README.md) en un paquete separado. Desde la
+  raíz, `.\ui\build.ps1 -Run` abre la carpeta de trabajo. Se probaron
+  compilación, arranque de la ventana en Windows y lógica de pestaña.
+  Lista virtualizada, apertura de archivos, filtro del nivel visible,
+  navegación por ruta, historial y ordenación por nombre y tamaño.
+  La ventana no expone aún miniaturas, búsqueda recursiva ni escrituras.
 
 - La búsqueda literal usa SSE2 en x86-64 para hasta 16 inicios posibles
   y mantiene memchr como alternativa general. En un millón de nombres
@@ -41,8 +48,8 @@ en [benchmarks](benchmarks/README.md).
 ## Validación
 
 Pasaron formato, Clippy ordinario y con todas las características,
-documentación con advertencias como errores, 59 pruebas en debug y release,
-57 con todas las características y dos
+documentación con advertencias como errores, 60 pruebas en debug y release,
+58 con todas las características y dos
 pruebas opcionales de vídeo AVI y USN por archivo. Se ejecutaron las dos
 series rápidas, el ejemplo release sobre src, las consultas sintéticas,
 la persistencia y el banco de copia. Se comprobó cancelación durante la
@@ -67,6 +74,11 @@ nombre y escritura sin elevación. Para reproducirla usar
 `cargo test --test ntfs file_stamps -- --ignored`.
 
 ## Pendiente
+
+La aplicación pasó formato, Clippy, prueba de navegación y compilación
+release. Comprobar la presentación y la interacción real con teclado y ratón.
+Medir los tiempos de la ventana y los fotogramas de desplazamiento aparte.
+La sesión de control de escritorio no disponía del entorno node_repl.
 
 La lectura del volumen volvió a devolver acceso denegado (5). Los lectores opcionales
 MFT y USN V2 cuentan con pruebas de formato, sin validación de volumen.

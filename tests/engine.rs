@@ -5,6 +5,29 @@ use std::{fs, io, sync::Arc, time::Duration};
 const WAIT: Duration = Duration::from_secs(8);
 
 #[test]
+fn folder_filter_preserves_identity_and_groups_when_sorted() -> io::Result<()> {
+    use irafiles::FolderOrder::{Name, Size};
+    let dir = TestDir::new()?;
+    fs::create_dir(dir.0.join("notes"))?;
+    fs::write(dir.0.join("note-A.txt"), b"a")?;
+    fs::write(dir.0.join("note-B.txt"), b"bb")?;
+    fs::write(dir.0.join("other.txt"), b"ccc")?;
+    let engine = Engine::new(1 << 20, WAIT)?;
+    let folder = engine.open(dir.0.clone(), Location::Local)?.wait(WAIT)?;
+    let filter = |text: &str, order, desc| {
+        engine
+            .filter_folder(folder.clone(), text.to_owned(), order, desc)?
+            .wait(WAIT)
+    };
+    assert_eq!(filter("NoTe", Size, true)?, [0, 2, 1]);
+    assert_eq!(filter("", Name, true)?, [0, 3, 2, 1]);
+    assert_eq!(filter("TXT", Size, false)?, [1, 2, 3]);
+    assert!(filter("missing", Name, false)?.is_empty());
+    assert_eq!(folder.entries()[1].path, dir.0.join("note-A.txt"));
+    Ok(())
+}
+
+#[test]
 fn background_globs_own_the_pattern_and_limit_results() -> io::Result<()> {
     let dir = TestDir::new()?;
     for name in ["alpha.log", "alpha.txt", "alpha2.txt", "beta.txt"] {

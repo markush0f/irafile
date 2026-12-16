@@ -1,3 +1,4 @@
 /target/
+/ui/target/
 /.cargo/config.toml
 /benchmarks/history/

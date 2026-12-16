@@ -118,5 +118,13 @@ una referencia reproducible en el equipo de prueba.
 | Mediana hasta el primer resultado | < 5 ms | Índice en memoria de un millón de entradas y consultas con coincidencias |
 | Memoria media por entrada indexada | < 100 bytes | Índice estable, incluidos nombres y estructuras auxiliares |
 
-Registrar también el p95 de las latencias. Mantener la interfaz gráfica
-fuera de estas fases.
+Registrar también el p95 de las latencias. Las mediciones del motor se
+mantienen separadas de la interfaz gráfica.
+
+## Aplicación de escritorio
+
+La [primera ventana GPUI](ui/README.md) incluye navegación por pestañas,
+historial, accesos rápidos, filtro del nivel actual, lista virtualizada
+y ordenación por nombre y tamaño. Falta validar visualmente los controles,
+medir presentación y desplazamiento y exponer búsqueda recursiva,
+miniaturas y operaciones de escritura con sus correspondientes garantías.

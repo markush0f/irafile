@@ -222,7 +222,61 @@ pub struct Engine {
     pub(crate) previews: crate::preview::Previews,
 }
 
+/// Ordering within each entry kind. Directories remain first in both directions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderOrder {
+    Name,
+    Size,
+}
+
 impl Engine {
+    /// Return indices into the supplied immutable listing. Filter only direct
+    /// children using an ASCII case-insensitive substring without copying paths.
+    pub fn filter_folder(
+        &self,
+        folder: Arc<Folder>,
+        text: String,
+        order: FolderOrder,
+        descending: bool,
+    ) -> io::Result<Task<Vec<usize>>> {
+        self.searches.submit(move |cancel| {
+            let entries = folder.entries();
+            let needle = text.as_bytes();
+            let mut ids = Vec::new();
+            for (id, entry) in entries.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                if needle.is_empty()
+                    || entry.path.file_name().is_some_and(|s| {
+                        s.as_encoded_bytes()
+                            .windows(needle.len())
+                            .any(|part| part.eq_ignore_ascii_case(needle))
+                    })
+                {
+                    ids.push(id);
+                }
+            }
+            if order == FolderOrder::Size || descending {
+                ids.sort_unstable_by(|&a, &b| {
+                    let left = &entries[a];
+                    let right = &entries[b];
+                    let cmp = match order {
+                        FolderOrder::Name => a.cmp(&b),
+                        FolderOrder::Size => left.bytes.cmp(&right.bytes).then(a.cmp(&b)),
+                    };
+                    left.kind
+                        .cmp(&right.kind)
+                        .then(if descending { cmp.reverse() } else { cmp })
+                });
+            }
+            if cancel.load(Ordering::Acquire) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Ok(ids)
+        })
+    }
+
     /// Create queues without I/O. Workers start on first submission. The limit covers cached
     /// listing payloads, excluding caller-held snapshots and active requests.
     pub fn new(cache_bytes: usize, ttl: Duration) -> io::Result<Self> {

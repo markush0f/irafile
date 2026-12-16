@@ -2,7 +2,30 @@
 
 IraFiles es una biblioteca de Rust para gestionar archivos en Windows. El
 primer objetivo es explorar directorios locales en NTFS con poca latencia
-y memoria acotada. La interfaz gráfica queda fuera del alcance actual.
+y memoria acotada. La [aplicación de escritorio](ui/README.md) es un
+consumidor separado de la biblioteca.
+
+## Aplicación GPUI
+
+`ui/` tiene su propio Cargo.toml y Cargo.lock. El motor y la consola no
+dependen de GPUI. La aplicación usa GPUI 0.2.2 para dibujar la ventana y
+una lista virtualizada. Usa windows-sys para resolver carpetas conocidas,
+enumerar letras de unidad y abrir archivos mediante su asociación nativa.
+
+Cada pestaña conserva una vista Arc, su historial, desplazamiento, filtro,
+orden y selección. Al navegar se descarta la tarea anterior. Las consultas
+de apertura y filtrado usan las colas del motor. Engine::filter_folder
+devuelve posiciones de la vista original, conserva los grupos por tipo y
+permite ordenar por nombre o tamaño. El filtro solo afecta al nivel visible
+y acepta subcadenas con plegado ASCII. Si cambia mientras hay una petición
+en curso se descarta el resultado anterior y se calcula la última petición.
+Solo se construyen elementos gráficos para el intervalo de filas solicitado.
+
+La ventana no expone escrituras. La activación explícita de archivos
+regulares llama a ShellExecuteW en otro hilo. Las rutas de navegación son
+nativas. Los campos editables y el portapapeles usan texto de presentación.
+Las unidades UNC usan la política remota del motor. Una letra de unidad
+mapeada puede usar la cola local. La recarga por F5 invalida las cachés.
 
 Consulta el [plan de desarrollo](ROADMAP.md) para ver el orden de trabajo y
 las [instrucciones del repositorio](AGENTS.md) para validar cambios.
