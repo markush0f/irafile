@@ -1,3 +1,6 @@
+#[cfg(all(windows, feature = "profile-memory"))]
+#[path = "common/copy.rs"]
+mod copy;
 #[cfg(feature = "profile-memory")]
 #[path = "common/counter.rs"]
 mod counter;
@@ -111,6 +114,7 @@ fn main() -> io::Result<()> {
             | "--refresh"
             | "--queries"
             | "--cache"
+            | "--copy"
             | "--scale"
             | "--diagnose"
             | "--windows"
@@ -150,6 +154,8 @@ fn main() -> io::Result<()> {
             "--queries" => queries::run(full)?,
             #[cfg(all(windows, feature = "profile-memory"))]
             "--cache" => queries::cache(full)?,
+            #[cfg(all(windows, feature = "profile-memory"))]
+            "--copy" => copy::run(full)?,
             _ => {
                 return Err(io::Error::other(
                     "Unsupported mode for this platform or feature set",

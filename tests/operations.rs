@@ -5,6 +5,30 @@ use irafiles::operations::*;
 use std::{ffi::OsStr, fs, io};
 
 #[test]
+fn copy_checks_empty_and_boundary_sized_files() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let src = dir.0.join("original");
+    let dst = dir.0.join("copy");
+    for len in [0, 1, 4096, 262143, 262144, 262145] {
+        let data: Vec<_> = (0..len).map(|i| (i % 251) as u8).collect();
+        fs::write(&src, &data)?;
+        let mut at_end = 0;
+        let result = copy_verified(&src, &dst, |done, total| {
+            if done == total {
+                at_end += 1;
+            }
+            at_end == 2
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+        assert_eq!(fs::read_dir(&dir.0)?.count(), 1);
+        assert_eq!(copy_verified(&src, &dst, |_, _| false)?, len as u64);
+        assert_eq!(fs::read(&dst)?, data);
+        fs::remove_file(&dst)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn panic_during_verification_cleans_only_owned_staging_file() -> io::Result<()> {
     let dir = TestDir::new()?;
     let src = dir.0.join("source");

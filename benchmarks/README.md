@@ -1,5 +1,27 @@
 # Referencia de rendimiento de IraFiles
 
+## Copia verificada · 16 de diciembre de 2026
+
+`cargo bench --bench engine --features profile-memory -- --copy --full`
+usa archivos temporales aislados con contenido determinista, en NTFS
+local con caché caliente y tipo físico sin reconfirmar. Perfil release,
+un calentamiento y 31 repeticiones por tamaño. El intervalo incluye abrir,
+copiar, sincronizar, comparar los datos y publicar. El banco relee y
+elimina su destino después del intervalo. Se miden asignaciones en una
+pasada aparte. Sin `--full` solo se prueban 0 y 4.096 bytes.
+
+| Tamaño | [Antes](2026-12-16/copy-before.csv) mediana / p95 | [Después](2026-12-16/copy-after.csv) mediana / p95 |
+|---|---:|---:|
+| Vacío | 0,97 / 1,13 ms | 0,87 / 1,15 ms |
+| 1 byte | 1,22 / 1,53 ms | 1,43 / 1,99 ms |
+| 4 KiB | 1,37 / 1,93 ms | 1,20 / 1,64 ms |
+| 64 KiB | 1,32 / 1,82 ms | 1,37 / 2,19 ms |
+| 256 KiB | 1,46 / 1,83 ms | 1,39 / 1,64 ms |
+| 1 MiB + 1 byte | 2,35 / 2,82 ms | 2,32 / 2,69 ms |
+
+El motivo del cambio es reducir la [memoria temporal](../MEMORY.md).
+Se observaron regresiones en 1 byte y 64 KiB, además del p95 en vacío.
+
 ## Persistencia por bloques · 16 de diciembre de 2026
 
 `cargo bench --bench engine --features profile-memory -- --cache --full`

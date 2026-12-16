@@ -74,6 +74,7 @@ El motor no necesita leer el volumen en bruto.
 La fase 5 implementa copias verificadas del flujo principal, movimientos
 en un volumen, cambio de nombre y eliminación sin recursión. Se comprobaron
 cancelación, conflictos durante la copia y restauración por movimiento.
+La copia ajusta memoria al tamaño y comprueba la longitud verificada.
 Quedan fuera la recuperación automática tras un cierre abrupto y la copia
 de árboles y atributos de seguridad.
 

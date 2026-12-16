@@ -217,7 +217,11 @@ de flujos alternativos. No hay escrituras desde la interfaz de consola.
 
 - `copy_verified` copia el flujo principal de un archivo regular a un
   temporal exclusivo junto al destino. Sincroniza, relee y compara bytes
-  antes de publicar. No conserva ACL, fechas ni flujos alternativos.
+  antes de publicar. La copia y la verificación deben recorrer el número
+  de bytes esperado. Una reserva se divide en dos bloques del tamaño del
+  archivo, entre 1 byte y 256 KiB por bloque. Esto permite comprobar el fin
+  de archivo incluso si inicialmente estaba vacío. No conserva ACL, fechas
+  ni flujos alternativos.
   La cancelación cooperativa y los fallos limpian el temporal. Un cierre
   abrupto del proceso puede dejar un archivo `.irafiles-*.tmp` que requiere
   inspección. Si el callback de cancelación provoca un pánico con

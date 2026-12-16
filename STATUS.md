@@ -33,16 +33,20 @@ en [benchmarks](benchmarks/README.md).
   de 50. Hay colas acotadas para disco, red, búsqueda, índice, escrituras
   y miniaturas, vistas compartidas y acciones sin extensiones.
 - Las escrituras requieren padres de confianza. La copia verifica el flujo
-  principal. No copia árboles, ACL ni flujos alternativos. No hay recuperación
+  principal y cuenta los bytes comprobados. Para 4 KiB, ajustar los búferes
+  redujo el pico de 524.752 a 8.656 bytes. Se observaron regresiones de
+  tiempo con 1 byte y 64 KiB. No copia árboles, ACL ni flujos alternativos. No hay recuperación
   automática tras corte de corriente. Un plazo vencido no revierte cambios.
 
 ## Validación
 
 Pasaron formato, Clippy ordinario y con todas las características,
-documentación con advertencias como errores, 58 pruebas en debug y release,
-56 con todas las características y dos
+documentación con advertencias como errores, 59 pruebas en debug y release,
+57 con todas las características y dos
 pruebas opcionales de vídeo AVI y USN por archivo. Se ejecutaron las dos
-series rápidas, el ejemplo release sobre src y las consultas sintéticas.
+series rápidas, el ejemplo release sobre src, las consultas sintéticas,
+la persistencia y el banco de copia. Se comprobó cancelación durante la
+verificación de archivos vacíos y en los límites del búfer.
 Las comparaciones de refresco y listado Win32 son anteriores.
 Las pruebas de refresco pasaron 20 repeticiones en release antes de añadir
 la reconciliación forzada. Verifican renombrados, cambios simultáneos,

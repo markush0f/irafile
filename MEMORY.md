@@ -41,6 +41,14 @@ frente a 364 del lector estándar. Se mide el asignador Rust y se excluyen
 los búferes del sistema. Ambos listados completos alcanzaron 133.220.274
 bytes de pico. Los nombres sobreviven al iterador sin retener su búfer.
 
+## Copia verificada
+
+El pico adicional del asignador pasó de 524.752 a 1.166 bytes con un
+archivo vacío y a 8.656 bytes con 4 KiB de datos. Para archivos de 256 KiB
+o mayores se mantiene en 524.752 bytes. Se incluye el trabajo de rutas,
+temporal y publicación. La preparación de la muestra y su lectura de
+control quedan fuera del contador. Véanse las [series de copia](benchmarks/README.md).
+
 ## Persistencia por bloques
 
 Se usó el contador de asignaciones de Rust con 100.000 nombres sintéticos

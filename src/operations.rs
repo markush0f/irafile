@@ -277,14 +277,17 @@ pub fn copy_verified(
     let len = meta.len();
     let (mut pending, temp) = stage(&target)?;
     let result = (|| {
-        let mut left = vec![0; 256 * 1024];
-        let mut right = vec![0; left.len()];
+        // Keep a nonempty read buffer even for an empty source so EOF is
+        // observed rather than inferred from a zero-length read.
+        let chunk = len.clamp(1, 256 * 1024) as usize;
+        let mut storage = vec![0; 2 * chunk];
+        let (left, right) = storage.split_at_mut(chunk);
         let mut copied = 0;
         loop {
             if cancel(copied, len) {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            let n = input.read(&mut left)?;
+            let n = input.read(left)?;
             if n == 0 {
                 break;
             }
@@ -297,11 +300,12 @@ pub fn copy_verified(
         if copied != len || pending.file.metadata()?.len() != len {
             return Err(io::ErrorKind::InvalidData.into());
         }
+        let mut verified = 0u64;
         loop {
             if cancel(copied, len) {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            let n = input.read(&mut left)?;
+            let n = input.read(left)?;
             if n == 0 {
                 break;
             }
@@ -309,6 +313,10 @@ pub fn copy_verified(
             if left[..n] != right[..n] {
                 return Err(io::ErrorKind::InvalidData.into());
             }
+            verified += n as u64;
+        }
+        if verified != len {
+            return Err(io::ErrorKind::InvalidData.into());
         }
         publish(&pending.file, &target)?;
         Ok(copied)
