@@ -11,7 +11,10 @@ use windows_sys::Win32::{
     Foundation::ERROR_HANDLE_EOF,
     System::{
         IO::DeviceIoControl,
-        Ioctl::{FSCTL_ENUM_USN_DATA, FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_USN_JOURNAL},
+        Ioctl::{
+            FSCTL_ENUM_USN_DATA, FSCTL_QUERY_USN_JOURNAL, FSCTL_READ_FILE_USN_DATA,
+            FSCTL_READ_USN_JOURNAL,
+        },
     },
 };
 
@@ -41,6 +44,58 @@ pub struct Page<T> {
 
 /// A read-only local volume. Access may require elevation.
 pub struct Volume(File);
+
+/// File identity and last journal sequence within a single NTFS volume.
+/// Hard links share this identity. It cannot prove a path still exists.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FileStamp {
+    pub reference: u64,
+    pub usn: i64,
+}
+
+/// Read a single NTFS stamp without opening the volume. The file is opened
+/// synchronously and the final reparse point is never followed.
+pub fn file_stamp(path: &std::path::Path) -> io::Result<FileStamp> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    };
+    let file = File::options()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let mut data = [0u8; 4096];
+    let mut returned = 0;
+    // SAFETY: The synchronous handle and writable output live through the call.
+    // Null input requests the default V2 format. Only the fixed prefix is used.
+    if unsafe {
+        DeviceIoControl(
+            file.as_raw_handle(),
+            FSCTL_READ_FILE_USN_DATA,
+            ptr::null(),
+            0,
+            data.as_mut_ptr().cast(),
+            data.len() as u32,
+            &mut returned,
+            ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let data = data.get(..returned as usize).ok_or_else(invalid)?;
+    let length = u32::from_le_bytes(field(data, 0)?) as usize;
+    if !(60..=data.len()).contains(&length) {
+        return Err(invalid());
+    }
+    if u16::from_le_bytes(field(data, 4)?) != 2 {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(FileStamp {
+        reference: u64::from_le_bytes(field(data, 8)?),
+        usn: i64::from_le_bytes(field(data, 24)?),
+    })
+}
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()

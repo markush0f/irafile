@@ -35,7 +35,12 @@ completas y la serie de un millón al integrar persistencia.
 
 ## Pendiente
 
-La lectura del volumen devolvió acceso denegado (5). Los lectores opcionales
+Pasó la prueba real de USN por archivo con alta, enlace duro, cambio de
+nombre y escritura sin elevación. También se repitieron formato, Clippy,
+pruebas, benchmarks rápidos y ejemplo release. Para reproducirla usar
+`cargo test --test ntfs file_stamps -- --ignored`.
+
+La lectura del volumen volvió a devolver acceso denegado (5). Los lectores opcionales
 MFT y USN V2 cuentan con pruebas de formato, sin validación de volumen.
 El enlace simbólico real requería el privilegio 1314 en la sesión previa.
 En un entorno habilitado ejecutar
@@ -47,7 +52,9 @@ cargo test --test video -- --ignored
 ```
 
 Siguiente paso verificable en un volumen NTFS desechable con permisos.
-Contrastar páginas de MFT y USN con altas, renombrados y enlaces duros
-conocidos antes de activar reconciliación incremental. Medir por separado
+Asignar a IRAFILES_TEST_DRIVE la letra de ese volumen y ejecutar
+`cargo test --test ntfs journal_and_mft -- --ignored`. La prueba contrasta
+altas, renombrados y enlaces duros antes de activar reconciliación incremental.
+Medir por separado
 SMB con desconexiones, caché fría, memoria residente y consultas equivalentes
 a Windows Search. Los tiempos de Win32 no representan al Explorador completo.

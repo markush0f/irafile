@@ -160,6 +160,13 @@ Solo lee registros V2. Un salto de diario exige reconstruir. Las referencias
 no representan todas las rutas de enlaces duros ni acreditan permisos.
 Por ello el índice normal sigue recorriendo directorios.
 
+`ntfs::file_stamp` consulta la referencia y el último USN de un archivo
+o directorio mediante [FSCTL_READ_FILE_USN_DATA](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_file_usn_data).
+Abre el objeto con permiso de lectura de atributos y evita seguir el último
+punto de reanálisis. La referencia se comparte entre enlaces duros del
+mismo volumen. No demuestra que una ruta concreta siga existiendo ni
+sustituye el seguimiento del árbol.
+
 ## Operaciones de Windows
 
 La biblioteca expone `operations` en Windows. Usa `windows-sys` para operar
