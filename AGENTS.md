@@ -2,6 +2,29 @@
 
 Estas instrucciones se aplican a todo el repositorio. Responde en español.
 
+## Continuidad entre sesiones
+
+Al comenzar una sesión en este repositorio
+
+1. Lee [STATUS.md](STATUS.md) para localizar la tarea pendiente y las limitaciones.
+2. Consulta [ROADMAP.md](ROADMAP.md) y [ARCHITECTURE.md](ARCHITECTURE.md)
+   para comprobar el alcance y los criterios de cierre.
+3. Ejecuta `git status --short --branch` y `git log -5 --oneline`. Revisa los
+   cambios locales antes de editar. Si el resumen está desactualizado, contrástalo
+   con el código y Git sin sobrescribir trabajo ajeno.
+4. Da prioridad al encargo actual. Si el usuario pide continuar, retoma el
+   primer paso pendiente que siga siendo aplicable.
+
+Al cerrar una tarea que introduzca cambios
+
+1. Ejecuta las validaciones pertinentes y revisa el diff.
+2. Actualiza los Markdown afectados y deja en `STATUS.md` la fase actual,
+   las decisiones y sus motivos, pruebas ejecutadas, limitaciones, cambios
+   pendientes y el siguiente paso verificable. Sustituye la información obsoleta.
+3. Si vas a hacer un commit, incluye los documentos correspondientes y
+   comprueba después el estado de Git. Usa Git para consultar el historial
+   completo y el estado actual del árbol de trabajo.
+
 ## Alcance
 
 IraFiles es un motor de gestión de archivos en Rust para Windows, con NTFS
