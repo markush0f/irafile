@@ -1,6 +1,18 @@
+mod engine;
+#[cfg(windows)]
+pub mod ntfs;
+#[cfg(windows)]
+mod watch;
+#[cfg(windows)]
+pub use watch::{TrackedIndex, Watch};
 mod index;
+pub use engine::{Action, Engine, Folder, Location, Task, actions};
 #[cfg(windows)]
 pub mod operations;
+#[cfg(windows)]
+mod preview;
+#[cfg(windows)]
+pub use preview::Thumbnail;
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
 mod test_support;
@@ -41,10 +53,17 @@ pub fn list(path: impl AsRef<Path>) -> io::Result<Vec<Entry>> {
 
 /// Build a sorted listing using the specified reader.
 pub fn list_with(path: impl AsRef<Path>, backend: Backend) -> io::Result<Vec<Entry>> {
-    let root = path.as_ref();
+    list_until(path.as_ref(), backend, || false)
+}
+
+fn list_until(
+    root: &Path,
+    backend: Backend,
+    mut cancelled: impl FnMut() -> bool,
+) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     let mut directories = Vec::new();
-    for item in scan_with(root, Detail::Sizes, backend)? {
+    for item in scan_until(root, Detail::Sizes, backend, |_, _| true, &mut cancelled)? {
         let item = item?;
         let group = if item.kind == Kind::Directory {
             &mut directories
@@ -74,6 +93,9 @@ pub fn list_with(path: impl AsRef<Path>, backend: Backend) -> io::Result<Vec<Ent
     }
     // Expand names only after releasing the temporary directory buffer.
     for entry in &mut entries {
+        if cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         entry.path = child_path(root, &entry.path);
     }
     Ok(entries)

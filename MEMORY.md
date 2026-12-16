@@ -17,7 +17,8 @@ bytes de pico. Los nombres sobreviven al iterador sin retener su búfer.
 
 ## Índice real de un millón de entradas
 
-El 16 de diciembre de 2026 se ejecutó `--scale --full` con un millón
+La [primera ejecución](benchmarks/2026-12-16/scale.csv) del 16 de diciembre
+de 2026 usó `--scale --full` con un millón
 de entradas en NTFS, incluidas 100.000 carpetas vacías. La construcción
 registró 2.550.047 llamadas al asignador, 88.750.062 bytes retenidos y
 101.502.230 bytes de pico adicional. Los **88,75 bytes por nombre** incluyen
@@ -29,6 +30,18 @@ Estas cifras excluyen memoria interna del sistema y del asignador. Una
 reconciliación puede retener dos índices simultáneamente. Nombres largos,
 permisos parciales y árboles de otra forma pueden cambiar los resultados.
 El experimento sintético anterior sigue siendo un control independiente.
+
+La [segunda serie](benchmarks/2026-12-16/packed-scale.csv) conserva la
+carga y guarda los nombres juntos con posiciones de 32 bits. Se midieron
+47.500.062 bytes retenidos (47,50 por entrada, un 46,5 % menos) y un pico
+de 62.732.134 bytes durante la construcción. Las llamadas al asignador
+subieron a 2.550.069. Abrir la copia persistente requirió siete llamadas
+y alcanzó 97.000.149 bytes de pico al convivir el archivo con la vista.
+
+El presupuesto de `Engine` cubre capacidades de rutas y vectores de
+listados. Las miniaturas añaden hasta la mitad de ese presupuesto en
+píxeles. Quedan fuera claves, estructuras de control, hilos, tareas en
+curso, vistas en manos del consumidor e índices independientes.
 
 ## Resultados para 10.000 entradas
 

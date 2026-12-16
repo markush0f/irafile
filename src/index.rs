@@ -1,20 +1,45 @@
 use crate::Kind;
+#[cfg(windows)]
+mod snapshot;
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     fs, io,
     path::{Path, PathBuf},
     time::SystemTime,
 };
 
-const ROOT: usize = usize::MAX;
+const ROOT: u32 = u32::MAX;
+
+fn packed(value: usize) -> io::Result<u32> {
+    u32::try_from(value)
+        .ok()
+        .filter(|v| *v != ROOT)
+        .ok_or_else(|| io::Error::other("Index capacity exceeded"))
+}
+
+fn push_name(names: &mut Vec<u8>, name: &OsStr) -> io::Result<(u32, u32)> {
+    let start = packed(names.len())?;
+    names.extend_from_slice(name.as_encoded_bytes());
+    Ok((start, packed(names.len())?))
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct Row {
-    parent: usize,
-    name: OsString,
+    parent: u32,
+    start: u32,
+    end: u32,
     kind: Kind,
     size: u64,
     modified: SystemTime,
+}
+
+impl Row {
+    fn name<'a>(&self, names: &'a [u8]) -> &'a OsStr {
+        let bytes = &names[self.start as usize..self.end as usize];
+        // SAFETY: push_name copies an entire native name, never a partial encoding.
+        // Cache decoding validates native names before passing them to push_name.
+        unsafe { OsStr::from_encoded_bytes_unchecked(bytes) }
+    }
 }
 
 /// An in-memory snapshot of a directory tree or volume root.
@@ -23,7 +48,8 @@ struct Row {
 pub struct Index {
     root: PathBuf,
     rows: Vec<Row>,
-    by_name: Vec<usize>,
+    names: Vec<u8>,
+    by_name: Vec<u32>,
     skipped: Vec<(PathBuf, io::Error)>,
 }
 
@@ -53,16 +79,16 @@ pub struct Query<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Hit<'a> {
     index: &'a Index,
-    id: usize,
+    id: u32,
 }
 
 impl Hit<'_> {
     fn row(&self) -> &Row {
-        &self.index.rows[self.id]
+        &self.index.rows[self.id as usize]
     }
     /// Native name, including the extension.
     pub fn name(&self) -> &OsStr {
-        &self.row().name
+        self.row().name(&self.index.names)
     }
     /// Type at scan time.
     pub fn kind(&self) -> Kind {
@@ -81,8 +107,8 @@ impl Hit<'_> {
         let mut parts = Vec::new();
         let mut id = self.id;
         while id != ROOT {
-            let row = &self.index.rows[id];
-            parts.push(&row.name);
+            let row = &self.index.rows[id as usize];
+            parts.push(row.name(&self.index.names));
             id = row.parent;
         }
         let mut path = self.index.root.clone();
@@ -147,6 +173,7 @@ impl Index {
     ) -> io::Result<Self> {
         let mut skipped = Vec::new();
         let root = std::path::absolute(root)?;
+        let mut names = Vec::new();
         let mut rows = Vec::new();
         let mut pending = vec![(ROOT, root.clone())];
         while let Some((parent, path)) = pending.pop() {
@@ -177,28 +204,37 @@ impl Index {
                 } else {
                     Kind::Other
                 };
+                let (start, end) = push_name(&mut names, &entry.file_name())?;
                 rows.push(Row {
                     parent,
-                    name: entry.file_name(),
+                    start,
+                    end,
                     kind,
                     size: meta.len(),
                     modified: meta.modified()?,
                 });
             }
             // Stable IDs across polls even if the filesystem changes enumeration order.
-            rows[start..].sort_unstable_by(|a, b| a.name.cmp(&b.name));
+            rows[start..].sort_unstable_by(|a, b| a.name(&names).cmp(b.name(&names)));
             for id in (start..rows.len()).rev() {
                 if rows[id].kind == Kind::Directory {
-                    pending.push((id, path.join(&rows[id].name)));
+                    pending.push((packed(id)?, path.join(rows[id].name(&names))));
                 }
             }
         }
         rows.shrink_to_fit();
-        let mut by_name: Vec<_> = (0..rows.len()).collect();
-        by_name.sort_unstable_by(|&a, &b| rows[a].name.cmp(&rows[b].name).then(a.cmp(&b)));
+        names.shrink_to_fit();
+        let mut by_name: Vec<_> = (0..packed(rows.len())?).collect();
+        by_name.sort_unstable_by(|&a, &b| {
+            rows[a as usize]
+                .name(&names)
+                .cmp(rows[b as usize].name(&names))
+                .then(a.cmp(&b))
+        });
         Ok(Self {
             root,
             rows,
+            names,
             by_name,
             skipped,
         })
@@ -217,15 +253,53 @@ impl Index {
         &self.root
     }
 
+    /// Heap capacity of complete index data, excluding allocator overhead and diagnostics.
+    pub fn data_bytes(&self) -> usize {
+        self.root.capacity()
+            + self.rows.capacity() * std::mem::size_of::<Row>()
+            + self.names.capacity()
+            + self.by_name.capacity() * std::mem::size_of::<u32>()
+    }
+
+    /// Combine metadata criteria with a name pattern. A star matches any run and
+    /// a question mark matches one encoded character. Optional folding is ASCII only.
+    pub fn search_glob<'a>(
+        &'a self,
+        query: Query<'a>,
+        pattern: &'a str,
+        fold_ascii: bool,
+    ) -> impl Iterator<Item = Hit<'a>> + 'a {
+        self.search(query).filter(move |hit| {
+            glob(
+                hit.name().as_encoded_bytes(),
+                pattern.as_bytes(),
+                fold_ascii,
+            )
+        })
+    }
+
     /// Stream matches in native name order. Exact names use binary search.
     pub fn search<'a>(&'a self, query: Query<'a>) -> impl Iterator<Item = Hit<'a>> + 'a {
+        self.search_until(query, || false)
+    }
+
+    pub(crate) fn search_until<'a>(
+        &'a self,
+        query: Query<'a>,
+        mut cancel: impl FnMut() -> bool + 'a,
+    ) -> impl Iterator<Item = Hit<'a>> + 'a {
         let mut ids = self.by_name.as_slice();
         if let Some(name) = query.name {
-            let lo = ids.partition_point(|&id| self.rows[id].name.as_os_str() < name);
+            let lo = ids.partition_point(|&id| self.rows[id as usize].name(&self.names) < name);
             ids = &ids[lo..];
-            ids = &ids[..ids.partition_point(|&id| self.rows[id].name == name)];
+            ids =
+                &ids[..ids.partition_point(|&id| self.rows[id as usize].name(&self.names) == name)];
         }
+        let finder = query
+            .contains
+            .map(|s| memchr::memmem::Finder::new(s.as_bytes()));
         ids.iter()
+            .take_while(move |_| !cancel())
             .copied()
             .map(move |id| Hit { index: self, id })
             .filter(move |hit| {
@@ -241,16 +315,49 @@ impl Index {
                     && query
                         .extension
                         .is_none_or(|ext| Path::new(hit.name()).extension() == Some(ext))
-                    && query.contains.is_none_or(|text| {
-                        text.is_empty()
-                            || hit
-                                .name()
-                                .as_encoded_bytes()
-                                .windows(text.len())
-                                .any(|s| s == text.as_bytes())
-                    })
+                    && finder
+                        .as_ref()
+                        .is_none_or(|f| f.find(hit.name().as_encoded_bytes()).is_some())
             })
     }
+}
+
+fn glob(name: &[u8], pattern: &[u8], fold: bool) -> bool {
+    let (mut i, mut j) = (0, 0);
+    let mut star = None;
+    let advance = |mut n: usize| {
+        n += 1;
+        while n < name.len() && name[n] & 0xc0 == 0x80 {
+            n += 1;
+        }
+        n
+    };
+    while i < name.len() {
+        match pattern.get(j) {
+            Some(b'*') => {
+                j += 1;
+                star = Some((i, j));
+            }
+            Some(b'?') => {
+                j += 1;
+                i = advance(i);
+            }
+            Some(b) if *b == name[i] || (fold && b.eq_ignore_ascii_case(&name[i])) => {
+                j += 1;
+                i += 1;
+            }
+            _ => {
+                if let Some((at, retry)) = star {
+                    i = advance(at);
+                    j = retry;
+                    star = Some((i, j));
+                } else {
+                    return false;
+                }
+            }
+        }
+    }
+    pattern[j..].iter().all(|b| *b == b'*')
 }
 
 /// Caller-driven polling monitor. Invalid snapshots cannot be queried through this wrapper.
@@ -280,7 +387,7 @@ impl Monitor {
         let stale = self.stale;
         self.invalidate();
         let next = Index::build(self.index.root())?;
-        let changed = stale || next.rows != self.index.rows;
+        let changed = stale || next.rows != self.index.rows || next.names != self.index.names;
         self.index = next;
         self.stale = false;
         Ok(changed)

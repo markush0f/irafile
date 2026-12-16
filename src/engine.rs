@@ -1,0 +1,485 @@
+//! Bounded background work and shared directory snapshots without UI dependencies.
+use crate::{Backend, Detail, Entry, Index, Kind, scan_until};
+use std::{
+    collections::VecDeque,
+    io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+/// A cancellable result. Dropping it requests cancellation without joining a worker.
+pub struct Task<T> {
+    cancelled: Arc<AtomicBool>,
+    result: mpsc::Receiver<io::Result<T>>,
+}
+impl<T> Task<T> {
+    /// Request cancellation. A completed operation can still report success.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+    /// Poll without blocking. Consume a completed result only once.
+    pub fn poll(&self) -> io::Result<Option<T>> {
+        match self.result.try_recv() {
+            Ok(value) => value.map(Some),
+            Err(mpsc::TryRecvError::Empty) => Ok(None),
+            Err(_) => Err(io::ErrorKind::BrokenPipe.into()),
+        }
+    }
+    /// Wait at most the specified time. Timeout requests cancellation, but
+    /// does not guarantee rollback. Recheck the disk before retrying a write.
+    pub fn wait(self, timeout: Duration) -> io::Result<T> {
+        self.result.recv_timeout(timeout).map_err(|e| match e {
+            mpsc::RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
+            mpsc::RecvTimeoutError::Disconnected => io::ErrorKind::BrokenPipe,
+        })?
+    }
+}
+impl<T> Drop for Task<T> {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+pub(crate) struct Lane {
+    label: &'static str,
+    workers: usize,
+    sender: Mutex<Option<mpsc::SyncSender<Job>>>,
+}
+impl Lane {
+    pub(crate) fn new(label: &'static str, workers: usize) -> Self {
+        Self {
+            label,
+            workers,
+            sender: Mutex::new(None),
+        }
+    }
+    fn start(&self) -> io::Result<mpsc::SyncSender<Job>> {
+        let label = self.label;
+        let (send, recv) = mpsc::sync_channel::<Job>(16);
+        let recv = Arc::new(Mutex::new(recv));
+        for n in 0..self.workers {
+            let queue = Arc::clone(&recv);
+            thread::Builder::new()
+                .name(format!("ira-{label}-{n}"))
+                .spawn(move || {
+                    loop {
+                        let job = queue.lock().unwrap().recv();
+                        let Ok(job) = job else { break };
+                        // A faulty provider must not permanently drain this lane.
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                    }
+                })?;
+        }
+        Ok(send)
+    }
+    pub(crate) fn submit<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&AtomicBool) -> io::Result<T> + Send + 'static,
+    ) -> io::Result<Task<T>> {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let flag = cancelled.clone();
+        let (output, result) = mpsc::channel();
+        let mut sender = self.sender.lock().unwrap();
+        if sender.is_none() {
+            *sender = Some(self.start()?);
+        }
+        sender
+            .as_ref()
+            .unwrap()
+            .try_send(Box::new(move || {
+                let answer = if flag.load(Ordering::Acquire) {
+                    Err(io::ErrorKind::Interrupted.into())
+                } else {
+                    work(&flag)
+                };
+                // A late cancellation must never hide a successful publication.
+                let _ = output.send(answer);
+            }))
+            .map_err(|e| match e {
+                mpsc::TrySendError::Full(_) => io::ErrorKind::WouldBlock,
+                mpsc::TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe,
+            })?;
+        Ok(Task { cancelled, result })
+    }
+}
+
+/// A shared, immutable sorted listing. Retain one Arc per open tab.
+pub struct Folder {
+    root: PathBuf,
+    entries: Vec<Entry>,
+}
+impl Folder {
+    /// Directory as supplied to the engine.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+    /// Random access without copying entries or building another vector.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+    fn bytes(&self) -> usize {
+        self.root.capacity()
+            + self.entries.capacity() * std::mem::size_of::<Entry>()
+            + self
+                .entries
+                .iter()
+                .map(|e| e.path.capacity())
+                .sum::<usize>()
+    }
+}
+
+struct Cached {
+    folder: Arc<Folder>,
+    time: Instant,
+    bytes: usize,
+}
+
+struct Cache {
+    items: VecDeque<Cached>,
+    bytes: usize,
+    budget: usize,
+    ttl: Duration,
+}
+impl Cache {
+    fn get(&mut self, path: &Path) -> Option<Arc<Folder>> {
+        let i = self
+            .items
+            .iter()
+            .position(|v| v.folder.root.as_os_str() == path.as_os_str())?;
+        let item = self.items.remove(i)?;
+        if item.time.elapsed() > self.ttl {
+            self.bytes -= item.bytes;
+            return None;
+        }
+        let result = item.folder.clone();
+        self.items.push_front(item);
+        Some(result)
+    }
+    fn put(&mut self, folder: Arc<Folder>, bytes: usize) {
+        if bytes > self.budget || self.ttl.is_zero() {
+            return;
+        }
+        if let Some(i) = self
+            .items
+            .iter()
+            .position(|v| v.folder.root.as_os_str() == folder.root.as_os_str())
+        {
+            self.bytes -= self.items.remove(i).unwrap().bytes;
+        }
+        while self.items.len() >= 64 || self.budget - self.bytes < bytes {
+            self.bytes -= self.items.pop_back().unwrap().bytes;
+        }
+        self.items.push_front(Cached {
+            folder,
+            time: Instant::now(),
+            bytes,
+        });
+        self.bytes += bytes;
+    }
+}
+
+/// Use the remote policy for mapped drives and any paths that may traverse network links.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Location {
+    Local,
+    Remote,
+}
+
+pub(crate) fn remote(path: &Path, location: Location) -> bool {
+    if location == Location::Remote {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        matches!(path.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::UNC(..)|Prefix::VerbatimUNC(..)))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Directory navigation, background indexing and previews have separate bounded queues.
+pub struct Engine {
+    local: Lane,
+    network: Lane,
+    background: Lane,
+    searches: Lane,
+    #[cfg(windows)]
+    pub(crate) writes: Lane,
+    cache: Arc<Mutex<Cache>>,
+    generation: Arc<AtomicU64>,
+    #[cfg(windows)]
+    pub(crate) previews: crate::preview::Previews,
+}
+
+impl Engine {
+    /// Create queues without I/O. Workers start on first submission. The limit covers cached
+    /// listing payloads, excluding caller-held snapshots and active requests.
+    pub fn new(cache_bytes: usize, ttl: Duration) -> io::Result<Self> {
+        Ok(Self {
+            local: Lane::new("local", 2),
+            network: Lane::new("remote", 2),
+            background: Lane::new("index", 1),
+            searches: Lane::new("search", 1),
+            #[cfg(windows)]
+            writes: Lane::new("write", 1),
+            cache: Arc::new(Mutex::new(Cache {
+                items: VecDeque::new(),
+                bytes: 0,
+                budget: cache_bytes,
+                ttl,
+            })),
+            generation: Arc::new(AtomicU64::new(0)),
+            #[cfg(windows)]
+            previews: crate::preview::Previews::new(cache_bytes / 2)?,
+        })
+    }
+    pub(crate) fn lane(&self, path: &Path, location: Location) -> &Lane {
+        if remote(path, location) {
+            &self.network
+        } else {
+            &self.local
+        }
+    }
+    /// Evict all listings after changes and prevent queued stale requests from refilling the cache.
+    pub fn invalidate(&self) {
+        let mut cache = self.cache.lock().unwrap();
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        let old = std::mem::take(&mut cache.items);
+        cache.bytes = 0;
+        drop(cache);
+        drop(old);
+        #[cfg(windows)]
+        self.previews.clear();
+    }
+    /// Copy the filters and return at most limit paths on a dedicated worker.
+    pub fn search(
+        &self,
+        index: Arc<Index>,
+        query: crate::Query<'_>,
+        limit: usize,
+    ) -> io::Result<Task<Vec<PathBuf>>> {
+        let name = query.name.map(ToOwned::to_owned);
+        let extension = query.extension.map(ToOwned::to_owned);
+        let substring = query.contains.map(ToOwned::to_owned);
+        self.searches.submit(move |cancel| {
+            let query = crate::Query {
+                name: name.as_deref(),
+                extension: extension.as_deref(),
+                contains: substring.as_deref(),
+                kind: query.kind,
+                min_bytes: query.min_bytes,
+                max_bytes: query.max_bytes,
+                since: query.since,
+                until: query.until,
+            };
+            Ok(index
+                .search_until(query, || cancel.load(Ordering::Relaxed))
+                .take(limit)
+                .map(|hit| hit.path())
+                .collect())
+        })
+    }
+
+    /// Return a recent listing immediately without disk access.
+    pub fn cached(&self, root: &Path) -> Option<Arc<Folder>> {
+        self.cache.try_lock().ok()?.get(root)
+    }
+    /// Open an absolute directory asynchronously. Repeated opens share a snapshot until expiration.
+    pub fn open(&self, root: PathBuf, location: Location) -> io::Result<Task<Arc<Folder>>> {
+        if !root.is_absolute() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if let Some(view) = self.cached(&root) {
+            let (send, result) = mpsc::channel();
+            let _ = send.send(Ok(view));
+            return Ok(Task {
+                cancelled: Arc::new(AtomicBool::new(false)),
+                result,
+            });
+        }
+        let cache = self.cache.clone();
+        let generation = self.generation.clone();
+        let current = generation.load(Ordering::Acquire);
+        self.lane(&root, location).submit(move |cancel| {
+            if let Some(folder) = cache.lock().unwrap().get(&root) {
+                return Ok(folder);
+            }
+            let entries =
+                crate::list_until(&root, Backend::Auto, || cancel.load(Ordering::Relaxed))?;
+            let folder = Arc::new(Folder { root, entries });
+            let bytes = folder.bytes();
+            let mut store = cache.lock().unwrap();
+            if generation.load(Ordering::Acquire) == current && !cancel.load(Ordering::Acquire) {
+                if let Some(existing) = store.get(folder.root()) {
+                    return Ok(existing);
+                }
+                store.put(folder.clone(), bytes);
+            }
+            Ok(folder)
+        })
+    }
+    /// Return at most limit unsorted entries without scanning the rest of a large folder.
+    pub fn first(
+        &self,
+        root: PathBuf,
+        location: Location,
+        limit: usize,
+    ) -> io::Result<Task<Vec<Entry>>> {
+        self.lane(&root, location).submit(move |flag| {
+            scan_until(
+                &root,
+                Detail::Basic,
+                Backend::Auto,
+                |_, _| true,
+                || flag.load(Ordering::Relaxed),
+            )?
+            .take(limit)
+            .map(|item| {
+                let e = item?;
+                Ok(Entry {
+                    path: e.path(),
+                    kind: e.kind,
+                    bytes: None,
+                })
+            })
+            .collect()
+        })
+    }
+    pub(crate) fn index_lane(&self, root: &Path, location: Location) -> &Lane {
+        if remote(root, location) {
+            &self.network
+        } else {
+            &self.background
+        }
+    }
+    /// Load a trusted snapshot or rebuild when missing or damaged. A loaded snapshot
+    /// can be stale. Use refresh for a current scan and keep the cache outside the tree.
+    pub fn index(
+        &self,
+        root: PathBuf,
+        path: Option<PathBuf>,
+        location: Location,
+        refresh: bool,
+    ) -> io::Result<Task<Arc<Index>>> {
+        let lane = if path.as_ref().is_some_and(|p| remote(p, location)) {
+            &self.network
+        } else {
+            self.index_lane(&root, location)
+        };
+        lane.submit(move |flag| {
+            #[cfg(windows)]
+            if !refresh
+                && let Some(cache) = &path
+                && let Ok(index) = Index::load(&root, cache)
+            {
+                return Ok(Arc::new(index));
+            }
+            #[cfg(not(windows))]
+            if path.is_some() || !refresh {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
+            let index = Index::build_until(&root, || flag.load(Ordering::Relaxed))?;
+            #[cfg(windows)]
+            if let Some(cache) = path {
+                index.save(cache)?;
+            }
+            Ok(Arc::new(index))
+        })
+    }
+}
+
+/// Built-in action candidates. The operation must revalidate access and current file type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Open,
+    Copy,
+    Move,
+    Rename,
+    Delete,
+    Properties,
+}
+/// Compute context actions without invoking extensions or reading the file system.
+pub fn actions(kind: Kind) -> &'static [Action] {
+    use Action::*;
+    match kind {
+        Kind::File => &[Open, Copy, Move, Rename, Delete, Properties],
+        Kind::Directory => &[Open, Move, Rename, Delete, Properties],
+        _ => &[Properties],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn late_cancellation_preserves_completed_result() -> io::Result<()> {
+        let lane = Lane::new("commit", 1);
+        let (ready, rx) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let task = lane.submit(move |_| {
+            ready.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(3)).unwrap();
+            Ok(17)
+        })?;
+        rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        task.cancel();
+        release.send(()).unwrap();
+        assert_eq!(task.wait(Duration::from_secs(3))?, 17);
+        Ok(())
+    }
+
+    #[test]
+    fn saturated_network_lane_does_not_block_local_requests() -> io::Result<()> {
+        let engine = Engine::new(1024, Duration::from_secs(1))?;
+        let (ready, rx) = mpsc::channel();
+        let mut releases = Vec::new();
+        let mut pending = Vec::new();
+        for _ in 0..2 {
+            let (send, recv) = mpsc::channel::<()>();
+            let ready = ready.clone();
+            pending.push(engine.network.submit(move |_| {
+                ready.send(()).unwrap();
+                let _ = recv.recv_timeout(Duration::from_secs(10));
+                Ok(())
+            })?);
+            releases.push(send);
+        }
+        for _ in 0..2 {
+            rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        }
+        for _ in 0..16 {
+            pending.push(engine.network.submit(|_| Ok(()))?);
+        }
+        assert_eq!(
+            engine.network.submit(|_| Ok(())).err().unwrap().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        let dir = crate::test_support::TestDir::new()?;
+        let local = engine
+            .open(dir.0.clone(), Location::Local)?
+            .wait(Duration::from_secs(2))?;
+        assert!(local.entries().is_empty());
+        assert_eq!(
+            pending
+                .pop()
+                .unwrap()
+                .wait(Duration::from_millis(1))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::TimedOut
+        );
+        drop(releases);
+        Ok(())
+    }
+}

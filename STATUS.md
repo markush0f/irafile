@@ -1,35 +1,53 @@
 # IraFiles · 16 de diciembre de 2026
 
-Integración NT, robustez y ampliación de benchmarks completadas, salvo
-la comprobación de enlace simbólico real indicada abajo. Consultar Git
-para la revisión y cambios locales.
+Motor de Windows sin interfaz. Consultar Git para la revisión y cambios
+locales. Contratos en [arquitectura](ARCHITECTURE.md) y series reproducibles
+en [benchmarks](benchmarks/README.md).
 
-## Estado y decisiones
+## Estado
 
-- En Windows `scan` y `list` usan la consulta NT de 4 a 32 KiB. Si la
-  apertura inicial falla se intenta el lector estándar. Se puede forzar
-  cualquiera de los lectores. No se repiten entradas tras un error parcial.
-  `scan_until` cancela antes de procesar otra entrada, incluso con filtros.
-  El índice recursivo sigue usando el lector estándar.
-- El [listado de 100.000](benchmarks/README.md) tardó 43,28 ms de mediana
-  frente a 53,28 ms de Win32 en la comparación por parejas con ordenación
-  equivalente. La ganancia depende de la carga. La carpeta de 100 entradas
-  fue algo más lenta y el recorrido sin ordenar de un millón empeoró en p95.
-- El índice es volátil, el monitor reconcilia mediante sondeo y las
-  operaciones exigen padres de confianza. Ver ARCHITECTURE.md para límites.
-  No se midieron MFT, USN, unidades de red ni caché fría.
+- El escáner NT adapta el búfer de 4 a 32 KiB y conserva la alternativa
+  estándar. La última mediana de listado ordenado de 100.000 entradas fue
+  41,41 ms frente a 53,35 de FindFirstFileExW. Hay regresiones en carpetas
+  pequeñas y en el p95 de primera entrada con 10.000 nombres.
+- El índice recursivo estándar retiene 47,50 bytes por entrada en la
+  serie de un millón. Permite persistencia, filtros y comodines. Una copia
+  persistida puede estar desactualizada. Los avisos agrupan cambios y
+  desencadenan un recorrido en el siguiente update. Mantener sondeo para
+  recuperar eventos perdidos.
+- Engine crea hilos al primer uso para reducir el arranque. La primera
+  entrada llegó en 218 µs dentro del proceso. Empeoró el primer bloque
+  de 50. Hay colas acotadas para disco, red, búsqueda, índice, escrituras
+  y miniaturas, vistas compartidas y acciones sin extensiones.
+- Las escrituras requieren padres de confianza. La copia verifica el flujo
+  principal. No copia árboles, ACL ni flujos alternativos. No hay recuperación
+  automática tras corte de corriente. Un plazo vencido no revierte cambios.
 
-## Verificación y siguiente paso
+## Validación
 
-Pasaron formato, Clippy, cargo doc, 40 pruebas ordinarias y 38 con todas
-las características. Se ejecutaron benchmarks rápidos, ejemplo release,
-comparación Win32, matriz de cargas y un millón de entradas con CPU y
-asignaciones. Se mantuvieron los CSV en benchmarks/2026-12-16/. La serie
-del millón precede al cambio de cancelación. Pasaron ACL, uniones NTFS,
-errores parciales, nombres UTF-16, rutas largas y liberación de recursos.
+Pasaron formato, Clippy ordinario y con todas las características,
+documentación con advertencias como errores, 50 pruebas en debug y release,
+48 con todas las características y una prueba opcional de vídeo AVI.
+Se comprobaron BMP, invalidación, saturación simulada de red, cancelación,
+conflictos y lectura de caché dañada. Se ejecutaron los dos benchmarks
+rápidos, el ejemplo release sobre src, las series interactivas y Win32
+completas y la serie de un millón al integrar persistencia.
 
-Windows devolvió 1314 al crear el enlace simbólico de prueba. En un
-entorno con ese permiso, ejecutar
-`cargo test --test scan dangling_link_is_not_followed -- --ignored`.
-Repetir la serie del millón para investigar la variabilidad del p95 en
-recorridos prolongados antes de ajustar de nuevo los tamaños de lote.
+## Pendiente
+
+La lectura del volumen devolvió acceso denegado (5). Los lectores opcionales
+MFT y USN V2 cuentan con pruebas de formato, sin validación de volumen.
+El enlace simbólico real requería el privilegio 1314 en la sesión previa.
+En un entorno habilitado ejecutar
+
+```powershell
+cargo test --test engine read_journal_header -- --ignored
+cargo test --test scan dangling_link_is_not_followed -- --ignored
+cargo test --test video -- --ignored
+```
+
+Siguiente paso verificable en un volumen NTFS desechable con permisos.
+Contrastar páginas de MFT y USN con altas, renombrados y enlaces duros
+conocidos antes de activar reconciliación incremental. Medir por separado
+SMB con desconexiones, caché fría, memoria residente y consultas equivalentes
+a Windows Search. Los tiempos de Win32 no representan al Explorador completo.

@@ -6,6 +6,9 @@ mod counter;
 mod diagnose;
 #[path = "common/fixtures.rs"]
 mod fixtures;
+#[cfg(all(windows, not(feature = "profile-memory")))]
+#[path = "common/interactive.rs"]
+mod interactive;
 #[cfg(windows)]
 #[path = "common/matrix.rs"]
 mod matrix;
@@ -87,7 +90,14 @@ fn main() -> io::Result<()> {
     let mode = std::env::args().nth(1).unwrap_or_default();
     if matches!(
         mode.as_str(),
-        "--scale" | "--diagnose" | "--windows" | "--paths" | "--batches" | "--matrix" | "--million"
+        "--interactive"
+            | "--scale"
+            | "--diagnose"
+            | "--windows"
+            | "--paths"
+            | "--batches"
+            | "--matrix"
+            | "--million"
     ) {
         let flags: Vec<_> = std::env::args()
             .skip(2)
@@ -110,6 +120,8 @@ fn main() -> io::Result<()> {
             "--windows" => windows::run(full)?,
             #[cfg(all(windows, not(feature = "profile-memory")))]
             "--batches" => windows::batches(full)?,
+            #[cfg(all(windows, not(feature = "profile-memory")))]
+            "--interactive" => interactive::run(full)?,
             _ => {
                 return Err(io::Error::other(
                     "Unsupported mode for this platform or feature set",

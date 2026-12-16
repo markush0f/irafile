@@ -1,5 +1,68 @@
 # Referencia de rendimiento de IraFiles
 
+## Motor asíncrono e índice compacto · 16 de diciembre de 2026
+
+Series release sobre `3c99c77` con cambios locales. Temporales NTFS,
+caché caliente, una ronda previa y 31 muestras. Tipo físico sin reconfirmar.
+Cada CSV muestra nanosegundos, mediana y p95. Se excluyen impresión y
+preparación de archivos. Reproducción desde la raíz en Windows
+
+```powershell
+cargo bench --bench engine -- --interactive --full
+cargo bench --bench engine --features profile-memory -- --scale --full
+cargo bench --bench engine -- --batches --full
+```
+
+`--interactive` usa 100 entradas o 10.000 con `--full`, una carpeta por
+cada diez nombres. Incluye la espera del resultado en las tareas. Compara
+[hilos al construir](2026-12-16/eager.csv), [hilos diferidos](2026-12-16/lazy.csv)
+y [versión final](2026-12-16/interactive.csv). Son series independientes.
+
+| Operación | Mediana inicial | Mediana final | p95 final |
+|---|---:|---:|---:|
+| Construcción y primera entrada dentro del proceso | 431,9 µs | 218,1 µs | 289,6 µs |
+| Primeras 50 sin ordenar | 115,2 µs | 166,6 µs | 228,9 µs |
+| Invalidar y abrir con ordenación | 4,615 ms | 4,592 ms | 5,815 ms |
+| Mil consultas de una vista retenida | 54,2 µs | 54,3 µs | 54,4 µs |
+| Construir índice | 62,07 ms | 61,69 ms | 69,59 ms |
+| Leer índice persistente | 759,5 µs | 763,6 µs | 1174,7 µs |
+| Buscar las primeras 20 rutas con -file | 17,6 µs | 16,7 µs | 16,9 µs |
+| Miniatura BMP de 256 a 64, sin caché propia | 5,65 ms | 5,38 ms | 6,82 ms |
+| Miniatura con caché propia y consulta de metadatos | 38,6 µs | 34,8 µs | 62,2 µs |
+
+El primer bloque empeoró en ambas repeticiones. La ganancia en arranque
+justifica mantener los hilos diferidos. La caché del proveedor puede estar
+caliente. `actions_1000` solo elige acciones por tipo. El banco excluye
+arranque de proceso, extensiones del Explorador y presentación de pestañas.
+
+La [serie de un millón](2026-12-16/packed-scale.csv) se ejecutó al integrar
+persistencia, antes de añadir cancelación a las búsquedas. La mediana exacta
+pasó de 3,6 a 3,7 µs con p95 estable en 5,7 µs. Cargar tardó 90,05 ms
+(p95 101,01). Contar las 250.000 coincidencias de -file tardó 12,47 ms
+(p95 14,87). La fila load mide asignaciones de lectura. Las demás usan
+las de construcción del índice. Ver [memoria](../MEMORY.md).
+
+La [comparación con Win32](2026-12-16/engine-batches.csv) rota el orden
+de los lectores. La columna vs_win_pct agrega diferencias emparejadas y
+puede diferir del cociente de las dos medianas.
+
+La [confirmación final](2026-12-16/final-batches.csv) dio los siguientes
+tiempos con 100.000 entradas y la misma carga para cada pareja.
+
+| Operación | IraFiles mediana / p95 | FindFirstFileExW mediana / p95 |
+|---|---:|---:|
+| Primera entrada | 33 / 57,5 µs | 39 / 90,4 µs |
+| Recorrido con tamaños | 26,32 / 30,66 ms | 38,04 / 44,62 ms |
+| Rutas y ordenación | 41,41 / 48,23 ms | 53,35 / 63,31 ms |
+
+Con 10.000 entradas el listado tardó 4,29 frente a 5,46 ms. El p95 de
+la primera entrada fue peor con IraFiles (59,2 frente a 41,3 µs).
+En la prueba rápida de carpetas vacías, la mediana con tamaños fue de
+41,9 µs frente a 34,5 µs de la biblioteca estándar y se reservaron
+32 KiB de búfer. La ventaja depende del tamaño de la carpeta.
+
+## Referencia inicial
+
 Medición del 16 de diciembre de 2026 con el motor de `158fcc5` y el
 [banco de pruebas](../benches/engine.rs) de la fase 0.3. Windows 10.0.26300,
 Intel Core i5-12400F, SSD NVMe, volumen C con NTFS, Rust 1.94.1 y perfil

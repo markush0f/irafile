@@ -60,6 +60,48 @@ pub fn run(n: usize) -> io::Result<String> {
         )
         .unwrap();
     }
+    #[cfg(windows)]
+    {
+        let cache = tempfile::tempdir()?;
+        let path = cache.path().join("snapshot");
+        index.save(&path)?;
+        let mut loads = [0u128; 31];
+        let mut partial = [0u128; 31];
+        for i in 0..32 {
+            let start = Instant::now();
+            let loaded = Index::load(root, &path)?;
+            let elapsed = start.elapsed().as_nanos();
+            assert_eq!(loaded.len(), n);
+            let query = Query {
+                contains: Some("-file"),
+                ..Default::default()
+            };
+            let start = Instant::now();
+            let count = black_box(loaded.search(query).count());
+            let scan = start.elapsed().as_nanos();
+            assert_eq!(count, n.div_ceil(4));
+            if i > 0 {
+                loads[i - 1] = elapsed;
+                partial[i - 1] = scan;
+            }
+        }
+        let (load_calls, load_retained, load_peak) =
+            counter::profile(|| Index::load(root, &path).unwrap());
+        for (case, mut times, c, r, p) in [
+            ("load", loads, load_calls, load_retained, load_peak),
+            ("substring", partial, calls, retained, peak),
+        ] {
+            times.sort_unstable();
+            writeln!(
+                csv,
+                "{case},{n},{},{},{c},{r},{p},{:.3}",
+                times[15],
+                times[29],
+                r as f64 / n as f64
+            )
+            .unwrap();
+        }
+    }
     fixture.clean()?;
     Ok(csv)
 }

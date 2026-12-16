@@ -96,8 +96,9 @@ Rust por sí solo deja fuera las asignaciones en el montón.
 `Index::build` recorre una raíz absoluta o de volumen de forma iterativa.
 Rechaza la raíz si es un enlace y trata los puntos de reanálisis como hojas.
 Cada nombre, incluidos los enlaces duros, conserva su padre por posición,
-tipo, tamaño y modificación. El índice es volátil y se reconstruye desde
-disco. No se carga ningún archivo de índice persistente. El modo estricto
+tipo, tamaño y modificación. Los registros y la tabla de orden usan índices
+de 32 bits. Los nombres se guardan juntos en su codificación nativa, con
+límites comprobados. Se reserva u32::MAX para la raíz. El modo estricto
 falla ante errores. `Index::accessible` conserva los fallos al abrir
 subárboles en `skipped()`. No hay garantía de instantánea ni aislamiento
 frente a sustituciones concurrentes de directorios.
@@ -113,6 +114,51 @@ El consumidor decide la frecuencia. Un fallo o `invalidate()` oculta la
 vista hasta reconstruirla. El sondeo puede perder cambios transitorios
 o de contenido sin variación de metadatos. Requiere dos vistas durante
 la actualización y evita depender de permisos de lectura del diario.
+
+## Persistencia y ejecución en Windows
+
+`Index::save` requiere una ruta de caché exclusiva, de confianza y fuera
+del árbol. Rechaza vistas parciales. Usa un temporal en el mismo directorio
+con `tempfile`, sincroniza el archivo y lo publica. Un destino con cabecera
+IRAFIDX1 se considera reemplazable. El formato admite hasta 1 GiB, guarda
+UTF-8 o unidades UTF-16 y protege el contenido con CRC32 mediante
+`crc32fast`. `Index::load` valida la raíz, los nombres, los padres y el
+orden. El CRC no autentica datos. Nunca usar la caché como autorización.
+`Engine::index` puede abrir una vista antigua. Solicitar refresh para
+reconstruirla. Si falla la publicación se devuelve el error.
+
+`Engine` inicia hilos al primer uso. Hay dos para navegación local, dos
+para red y uno por cola de indexación local, búsqueda y escritura local.
+Las miniaturas tienen dos hilos locales y uno remoto. Cada cola admite
+16 trabajos en espera y devuelve WouldBlock al llenarse. Las rutas UNC
+usan red. Indicar `Location::Remote` para unidades mapeadas y rutas que
+puedan atravesar enlaces remotos. `Task::poll` evita esperar. Cancelar o
+agotar el plazo no interrumpe una llamada bloqueada ni revierte una
+publicación. Verificar el disco antes de reintentar escrituras.
+
+`first` devuelve un prefijo sin ordenar. `open` ordena todo y comparte
+una vista inmutable por ruta absoluta. `cached` puede fallar si el bloqueo
+está ocupado. La caché LRU retiene hasta 64 vistas con caducidad y límite
+de bytes. `actions` devuelve candidatos según el tipo sin cargar extensiones.
+`execute` invalida la caché tras escribir. Las vistas retenidas por los
+consumidores se actualizan explícitamente. `thumbnail` usa las interfaces
+COM y GDI tipadas de `windows` y los [proveedores instalados](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage).
+Almacena BGRA por ruta, modificación, longitud y lado solicitado (16–1024).
+Los proveedores pueden fallar o bloquear sus propios hilos.
+
+`search` acepta filtros prestados, los copia y limita las rutas devueltas.
+`Index::search` usa `memchr` para buscar subcadenas en bytes nativos.
+`search_glob` admite * y ? con plegado opcional de mayúsculas ASCII.
+`watch` y `poll_changes` permiten reagrupar avisos y descartar vistas.
+`track` arma el aviso antes de recorrer el árbol. Llamar a `update`
+periódicamente para reconstruirlo en segundo plano si hubo cambios.
+Si falla, reiniciar el seguimiento. Ante eventos perdidos usar el sondeo.
+
+`ntfs::Volume` expone páginas opcionales de [MFT](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_enum_usn_data)
+y del [diario USN](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_usn_journal).
+Solo lee registros V2. Un salto de diario exige reconstruir. Las referencias
+no representan todas las rutas de enlaces duros ni acreditan permisos.
+Por ello el índice normal sigue recorriendo directorios.
 
 ## Operaciones de Windows
 

@@ -1,6 +1,78 @@
 //! Windows operations on trusted parent directories. Final links and streams are rejected.
 //! Destinations never replace existing entries. Cross-volume moves fail without copying.
 use crate::index::is_link;
+use crate::{Engine, Location, Task, engine::remote};
+use std::{ffi::OsString, sync::Arc};
+
+/// One operation on trusted absolute paths. All destinations must be unused.
+pub enum Operation {
+    CopyVerified {
+        source: PathBuf,
+        destination: PathBuf,
+    },
+    Move {
+        source: PathBuf,
+        destination: PathBuf,
+    },
+    Rename {
+        source: PathBuf,
+        name: OsString,
+    },
+    Delete {
+        path: PathBuf,
+    },
+}
+
+impl Engine {
+    /// Queue a write away from local navigation. Successful changes evict
+    /// cached listings and previews. Refresh any independently held index.
+    /// Cancellation is cooperative during copies and before other operations.
+    pub fn execute(
+        self: &Arc<Self>,
+        operation: Operation,
+        location: Location,
+    ) -> io::Result<Task<()>> {
+        use Operation::*;
+        let (source, target) = match &operation {
+            CopyVerified {
+                source,
+                destination,
+            }
+            | Move {
+                source,
+                destination,
+            } => (source, Some(destination)),
+            Rename { source, .. } | Delete { path: source } => (source, None),
+        };
+        if !source.is_absolute() || target.is_some_and(|p| !p.is_absolute()) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let lane = if remote(source, location) || target.is_some_and(|p| remote(p, location)) {
+            self.lane(source, Location::Remote)
+        } else {
+            &self.writes
+        };
+        let engine = self.clone();
+        lane.submit(move |flag| {
+            match operation {
+                CopyVerified {
+                    source,
+                    destination,
+                } => {
+                    copy_verified(&source, &destination, |_, _| flag.load(Ordering::Acquire))?;
+                }
+                Move {
+                    source,
+                    destination,
+                } => move_entry(&source, &destination)?,
+                Rename { source, name } => rename(&source, &name)?,
+                Delete { path } => delete(&path)?,
+            }
+            engine.invalidate();
+            Ok(())
+        })
+    }
+}
 use std::{
     ffi::OsStr,
     fs::{self, File, OpenOptions},

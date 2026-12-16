@@ -1,0 +1,197 @@
+mod common;
+use common::TestDir;
+use irafiles::{Action, Engine, Kind, Location, Query, actions};
+use std::{fs, io, sync::Arc, time::Duration};
+const WAIT: Duration = Duration::from_secs(8);
+
+#[cfg(windows)]
+#[test]
+fn background_writes_invalidate_without_overwriting() -> io::Result<()> {
+    use irafiles::operations::Operation::*;
+    let dir = TestDir::new()?;
+    let engine = Arc::new(Engine::new(1 << 20, WAIT)?);
+    let source = dir.0.join("original");
+    let destination = dir.0.join("copy");
+    fs::write(&source, b"contents")?;
+    let old = engine.open(dir.0.clone(), Location::Local)?.wait(WAIT)?;
+    let run = |op| engine.execute(op, Location::Local)?.wait(WAIT);
+    let copy = || CopyVerified {
+        source: source.clone(),
+        destination: destination.clone(),
+    };
+    run(copy())?;
+    assert!(engine.cached(&dir.0).is_none());
+    assert_eq!(old.entries().len(), 1);
+    assert!(run(copy()).is_err());
+    assert_eq!(fs::read(&destination)?, b"contents");
+    run(Rename {
+        source: destination,
+        name: "renamed".into(),
+    })?;
+    run(Move {
+        source: dir.0.join("renamed"),
+        destination: dir.0.join("moved"),
+    })?;
+    run(Delete {
+        path: dir.0.join("moved"),
+    })?;
+    assert_eq!(fs::read(source)?, b"contents");
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn tracking_coalesces_writes_and_keeps_old_views() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let engine = Arc::new(Engine::new(1024, WAIT)?);
+    let mut tree = engine.track(dir.0.clone(), Location::Local)?.wait(WAIT)?;
+    let old = tree.snapshot();
+    tree = engine.update(tree)?.wait(WAIT)?;
+    assert!(Arc::ptr_eq(&old, &tree.snapshot()));
+    fs::create_dir(dir.0.join("sub"))?;
+    fs::write(dir.0.join("sub/file"), b"data")?;
+    let start = std::time::Instant::now();
+    while tree.snapshot().len() != 2 {
+        assert!(start.elapsed() < WAIT);
+        tree = engine.update(tree)?.wait(WAIT)?;
+    }
+    assert!(old.is_empty());
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn watching_invalidates_and_search_owns_filters() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let engine = Engine::new(1 << 20, WAIT)?;
+    let mut watch = engine
+        .watch(dir.0.clone(), Location::Local, true)?
+        .wait(WAIT)?;
+    engine.open(dir.0.clone(), Location::Local)?.wait(WAIT)?;
+    assert!(!engine.poll_changes(&mut watch)?);
+    fs::write(dir.0.join("alpha.txt"), b"file")?;
+    let start = std::time::Instant::now();
+    while !engine.poll_changes(&mut watch)? {
+        assert!(start.elapsed() < WAIT);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(engine.cached(&dir.0).is_none());
+    fs::write(dir.0.join("beta.txt"), b"file")?;
+    let index = engine
+        .index(dir.0.clone(), None, Location::Local, true)?
+        .wait(WAIT)?;
+    let filter = String::from("a.");
+    let pending = engine.search(
+        index,
+        Query {
+            contains: Some(&filter),
+            extension: Some("txt".as_ref()),
+            ..Query::default()
+        },
+        1,
+    )?;
+    drop(filter);
+    assert_eq!(pending.wait(WAIT)?, vec![dir.0.join("alpha.txt")]);
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "Requires a readable NTFS journal on the temporary drive"]
+fn read_journal_header() -> io::Result<()> {
+    let drive = std::env::temp_dir()
+        .to_str()
+        .unwrap()
+        .chars()
+        .next()
+        .unwrap();
+    let volume = irafiles::ntfs::Volume::open(drive)?;
+    assert!(volume.checkpoint()?.next >= 0);
+    Ok(())
+}
+
+#[test]
+fn shared_views_and_explicit_invalidation() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    fs::write(dir.0.join("a"), b"data")?;
+    let engine = Engine::new(1 << 20, Duration::from_secs(60))?;
+    let first = engine.open(dir.0.clone(), Location::Local)?.wait(WAIT)?;
+    let second = engine.open(dir.0.clone(), Location::Local)?.wait(WAIT)?;
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(first.entries().len(), 1);
+    fs::write(dir.0.join("b"), b"data")?;
+    engine.invalidate();
+    assert!(engine.cached(&dir.0).is_none());
+    assert_eq!(
+        engine
+            .open(dir.0.clone(), Location::Local)?
+            .wait(WAIT)?
+            .entries()
+            .len(),
+        2
+    );
+    assert_eq!(
+        engine
+            .first(dir.0.clone(), Location::Remote, 1)?
+            .wait(WAIT)?
+            .len(),
+        1
+    );
+    assert!(actions(Kind::File).contains(&Action::Copy));
+    assert_eq!(actions(Kind::Symlink), [Action::Properties]);
+    let small = Engine::new(0, Duration::ZERO)?;
+    small.open(dir.0.clone(), Location::Local)?.wait(WAIT)?;
+    assert!(small.cached(&dir.0).is_none());
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn cached_start_and_refresh() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let root = dir.0.join("files");
+    fs::create_dir(&root)?;
+    let engine = Engine::new(1024, WAIT)?;
+    let path = dir.0.join("saved");
+    let start = |refresh| {
+        engine
+            .index(root.clone(), Some(path.clone()), Location::Local, refresh)?
+            .wait(WAIT)
+    };
+    assert!(start(false)?.is_empty());
+    fs::write(root.join("new"), b"file")?;
+    assert!(start(false)?.is_empty());
+    assert_eq!(start(true)?.search(Query::default()).count(), 1);
+    fs::write(&path, b"IRAFIDX1broken")?;
+    assert_eq!(start(false)?.len(), 1);
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn image_thumbnail_round_trip() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let path = dir.0.join("test.bmp");
+    let mut image = vec![0u8; 54 + 64 * 64 * 3];
+    let length = image.len() as u32;
+    image[..2].copy_from_slice(b"BM");
+    for (offset, n) in [(2, length), (10, 54), (14, 40), (18, 64), (22, 64)] {
+        image[offset..offset + 4].copy_from_slice(&n.to_le_bytes());
+    }
+    image[26] = 1;
+    image[28] = 24;
+    for pixel in image[54..].chunks_mut(3) {
+        pixel[2] = 255;
+    }
+    fs::write(&path, image)?;
+    let engine = Engine::new(1 << 20, WAIT)?;
+    let first = engine
+        .thumbnail(path.clone(), 32, Location::Local)?
+        .wait(WAIT)?;
+    assert!(first.width <= 32 && first.height <= 32);
+    assert_eq!(first.bgra.len(), (first.width * first.height * 4) as usize);
+    assert!(first.bgra[2] > 200);
+    let next = engine.thumbnail(path, 32, Location::Local)?.wait(WAIT)?;
+    assert!(Arc::ptr_eq(&first, &next));
+    Ok(())
+}

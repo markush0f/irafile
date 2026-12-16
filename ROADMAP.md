@@ -65,8 +65,8 @@ las mediciones antes y después, incluidas las regresiones.
 
 ## Estado de las fases posteriores
 
-Las fases 2 a 4 cuentan con índice volátil por raíz o volumen, consulta
-progresiva y reconciliación por sondeo. Se probaron árboles conocidos,
+Las fases 2 a 4 cuentan con índice por raíz o volumen, consulta
+progresiva, avisos de directorio y reconciliación por sondeo. Se probaron árboles conocidos,
 enlaces duros, ciclos por unión NTFS, permisos y recuperación tras pérdida
 de eventos. MFT y USN quedan como alternativas sin medición directa.
 El motor no necesita leer el volumen en bruto.
@@ -87,9 +87,23 @@ de árboles y atributos de seguridad.
 
 La fase 6 incluye comparación con Win32, reserva de capacidad y agrupación
 previa. En Windows el escáner intenta primero `NtQueryDirectoryFile` y
-mantiene disponible la implementación estándar. SIMD y paralelismo siguen
-sin medir. No se ha certificado el rendimiento con caché fría ni en red.
+mantiene disponible la implementación estándar. No se ha aislado el efecto
+de SIMD ni certificado el rendimiento con caché fría o en red.
 Los [resultados](benchmarks/README.md) incluyen regresiones y alcance.
+
+## Ampliación del motor sin interfaz
+
+| Fase | Entregado | Comprobación pendiente |
+|---|---|---|
+| 7 | Índice persistente con validación y publicación por temporal | Simular corte de corriente y medir lectura en frío |
+| 8 | Avisos sin elevación y lector opcional de USN V2 | Validar rotación real y reconciliación incremental por identificador |
+| 9 | Enumeración opcional de MFT por páginas | Medir en volumen de pruebas con permisos y enlaces duros antes de integrarla |
+| 10 | Comodines, filtros y búsqueda cancelable en segundo plano | Comparar búsquedas equivalentes con Windows Search |
+| 11 | Nombres compactados, vistas compartidas y cachés limitadas | Medir memoria residente y árboles con rutas largas |
+| 12 | Colas aisladas, arranque diferido y miniaturas de imágenes y vídeos | Probar SMB con latencia y desconexiones, medir proveedores y comparar SIMD |
+
+La comparación actual mide una API Win32 y operaciones propias. Los tiempos
+del Explorador completo, sus menús y sus pestañas siguen sin medirse.
 
 ## Objetivos experimentales
 
