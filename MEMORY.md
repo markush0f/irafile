@@ -1,0 +1,61 @@
+# Fase 0.2 · Memoria del escáner
+
+**Decisión para V1.** Guardar una sola raíz por recorrido y entregar nombre
+nativo y tipo por entrada, con tamaño opcional. Para quien necesite el
+listado completo, construir cada ruta al consumir la entrada. Evitar guardar
+simultáneamente los dos vectores.
+
+## Resultados para 10.000 entradas
+
+| Raíz | Representación | Bytes por entrada | Reservas y redimensionamientos | Pico adicional en bytes |
+|---|---|---:|---:|---:|
+| 4 bytes | Ruta completa | 72,50 | 30.001 | 725.000 |
+| 4 bytes | Raíz compartida | 67,50 | 10.002 | 675.004 |
+| 220 bytes | Ruta completa | 496,00 | 20.001 | 4.960.000 |
+| 220 bytes | Raíz compartida | 67,52 | 10.002 | 675.220 |
+
+El ahorro fue del 6,9 % con la raíz corta y del 86,4 % con la profunda.
+Al conservar el vector compacto y reconstruir además todas las rutas
+profundas se suman 4.960.000 bytes, hasta 5.635.220 bytes entre ambos.
+Consumir nombres y tipos no requirió reservas adicionales en ningún caso.
+
+### Tiempo por conjunto en microsegundos
+
+Cada celda indica mediana / p95. Las dos últimas columnas describen la
+longitud de la raíz en bytes de la representación interna.
+
+| Operación | 4 bytes | 220 bytes |
+|---|---:|---:|
+| Construir rutas completas desde los datos de entrada | 2892 / 3431 | 3934 / 5537 |
+| Copiar nombres y raíz compartida | 465 / 1048 | 565 / 938 |
+| Obtener nombre y tipo desde las rutas | 228 / 326 | 432 / 820 |
+| Obtener nombre y tipo desde los nombres guardados | 4,9 / 5,2 | 7,9 / 39,7 |
+| Reconstruir todas las rutas desde la copia compacta | 2922 / 4307 | 2333 / 3452 |
+
+Construir y reconstruir rutas ejecuta la misma función sobre colecciones
+equivalentes. La diferencia entre ambas filas muestra variabilidad entre
+pasadas. La lectura entrega referencias a `black_box` sin procesar el texto.
+Los tiempos excluyen la destrucción del resultado, la ordenación y el disco.
+El rendimiento real del explorador queda por medir.
+
+## Reproducción
+
+```powershell
+cargo run --release --example memory
+cargo run --release --example memory --features profile-memory
+```
+
+Entorno de referencia del 16 de diciembre de 2026 con Rust 1.94.1, Windows
+10.0.26300 e Intel Core i5-12400F. El [ejemplo](examples/memory/main.rs)
+genera datos en RAM, con 2.000 directorios, 2.000 archivos vacíos y 6.000
+archivos con tamaño positivo. Alterna nombres ASCII, acentuados, japoneses
+y con emoji. La raíz profunda añade 24 segmentos. Verifica los datos antes
+de medir. La unidad y la caché del sistema de archivos no intervienen.
+
+La primera ejecución calienta una vez cada operación y mide 31 repeticiones.
+La segunda utiliza un [contador](examples/memory/counter.rs) en un solo hilo
+y toma una muestra por operación. Cuenta bytes solicitados al asignador
+por encima de la base previa. El pico coincidió con los bytes retenidos al
+devolver el resultado. Excluye la fuente sintética, la pila, la sobrecarga
+interna del asignador y los posibles picos internos de una reasignación.
+El proceso puede consumir más RAM que la cifra indicada.

@@ -58,6 +58,10 @@ se omitirán por defecto los descensos por enlaces y puntos de reanálisis.
 
 ## Modelo de memoria
 
+La [comparación de la fase 0.2](MEMORY.md) respalda la raíz compartida
+para el escáner V1. Para el listado completo, construir directamente las
+rutas a medida que llegan las entradas evita retener dos colecciones.
+
 Para recorrer una carpeta, conservar la raíz una vez y entregar nombres
 nativos mediante `OsString`. Construir un `PathBuf` completo solo cuando el
 consumidor lo necesite. Evitar conversiones de texto con pérdida fuera de

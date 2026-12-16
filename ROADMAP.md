@@ -6,23 +6,25 @@ y los contratos están en [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 0.1 Arquitectura inicial · documentada
 
-Ya existen el listado de un nivel, la consola, dos pruebas y una medición
+Ya existen el listado de un nivel, la consola, pruebas de integración y una medición
 del listado completo. La arquitectura describe cómo conservar ese comportamiento
 al añadir lectura progresiva. Los demás componentes siguen en diseño.
 
-## 0.2 Modelo de memoria · siguiente paso
+## 0.2 Modelo de memoria · medido en memoria sintética
 
-- [ ] Medir cuánto ocupan las entradas actuales con rutas cortas y largas.
-- [ ] Comparar la representación actual con una raíz compartida y nombres
+- [x] Medir cuánto ocupan las entradas actuales con rutas cortas y largas.
+- [x] Comparar la representación actual con una raíz compartida y nombres
   nativos. Incluir nombres Unicode, archivos vacíos y carpetas profundas.
-- [ ] Medir por separado el coste de reconstruir todas las rutas y el de
+- [x] Medir por separado el coste de reconstruir todas las rutas y el de
   consumir únicamente nombres y tipos.
 
-**Criterio de cierre.** Registrar bytes por entrada, asignaciones y pico de
-memoria para ambas representaciones. Elegir el formato del escáner V1 y
-documentar las razones. El índice persistente se decidirá en la fase 2.
+**Decisión.** Usar nombres nativos con raíz compartida para el recorrido
+progresivo. Véanse las [mediciones y límites](MEMORY.md). El índice persistente
+se decidirá en la fase 2.
 
 ## 0.3 Benchmarks reproducibles
+
+Siguiente paso del proyecto.
 
 El [ejemplo actual](examples/bench.rs) hace una pasada de calentamiento y
 31 mediciones. Comprueba el recuento y muestra mediana y p95. Para comprobar

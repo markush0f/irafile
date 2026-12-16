@@ -45,6 +45,11 @@ objetivos de las mediciones y señala cualquier regresión.
 
 ## Validación
 
+Añade pruebas de regresión al corregir fallos y cubre los comportamientos
+nuevos. Agrupa las pruebas de integración de la API pública en `tests/` y
+las unitarias junto al módulo que prueban mediante `#[cfg(test)]`. Las
+pruebas de rendimiento se ejecutan por separado de las de corrección.
+
 Desde la raíz, tras modificar código Rust, ejecuta los comandos pertinentes.
 
 ```powershell
