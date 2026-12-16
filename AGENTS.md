@@ -1,0 +1,66 @@
+# IraFiles
+
+Estas instrucciones se aplican a todo el repositorio. Responde en español.
+
+## Alcance
+
+IraFiles es un motor de gestión de archivos en Rust para Windows, con NTFS
+como primer objetivo. Prioriza la integridad de los datos, la latencia y el
+consumo de recursos. Mantén el motor independiente de cualquier interfaz gráfica.
+
+- Si el usuario pide discutir o planificar, limita la respuesta al diseño.
+  No modifiques archivos ni ejecutes pruebas que generen datos en ese caso.
+- La primera etapa consiste en medir el listado de directorios y mejorar
+  el escáner de solo lectura. Quedan para etapas posteriores la indexación,
+  la búsqueda y las operaciones de escritura.
+- Trata MFT, USN Journal, SIMD y paralelismo como opciones que requieren
+  mediciones. Conserva una vía funcional sin privilegios de administrador.
+
+## Código
+
+- Mantén la lógica reutilizable en la biblioteca de Rust. Reserva el binario
+  para invocarla desde la terminal y presentar resultados.
+- Empieza con la biblioteca estándar. Justifica las dependencias nuevas por
+  funcionalidad, seguridad o resultados medidos.
+- Conserva las rutas en tipos nativos como Path, PathBuf y OsString. Limita
+  las conversiones con pérdida a la presentación.
+- Aísla las llamadas específicas de Windows. Documenta las condiciones de
+  seguridad de cada bloque unsafe y prueba las rutas de error.
+- Distingue los errores de acceso de las carpetas vacías. Si un recorrido
+  devuelve resultados parciales, permite que el consumidor detecte los errores.
+- Evita seguir enlaces y puntos de reanálisis por defecto en recorridos
+  recursivos. Prevé ciclos y salidas del árbol solicitado.
+
+## Rendimiento
+
+Para comparar cambios, ejecuta la misma carga antes y después en modo release.
+Usa una carpeta estable y registra el número de entradas, el tipo de unidad,
+el estado de la caché, las repeticiones, la mediana y el percentil 95.
+Indica qué datos se desconocen.
+
+Separa el tiempo hasta la primera entrada del tiempo de recorrido completo.
+Compara operaciones equivalentes en ordenación, metadatos y construcción de
+rutas. Excluye la impresión en consola del intervalo medido. Distingue los
+objetivos de las mediciones y señala cualquier regresión.
+
+## Validación
+
+Desde la raíz, tras modificar código Rust, ejecuta los comandos pertinentes.
+
+```powershell
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo run --release --example bench -- .\src
+```
+
+El ejemplo sobre src comprueba que la medición funciona. Para evaluar velocidad,
+usa una carga representativa. Aísla los datos sintéticos en un directorio
+temporal único y limpia solo los archivos creados por la prueba. Nunca uses
+archivos personales para probar operaciones destructivas.
+
+## Git
+
+Revisa el estado y el diff antes de confirmar cambios. Conserva Cargo.lock
+en el repositorio. Excluye target, las rutas locales de Visual Studio en
+.cargo/config.toml y los datos temporales de las pruebas.
