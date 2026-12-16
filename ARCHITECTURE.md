@@ -154,6 +154,31 @@ Los proveedores pueden fallar o bloquear sus propios hilos.
 periódicamente para reconstruirlo en segundo plano si hubo cambios.
 Si falla, reiniciar el seguimiento. Ante eventos perdidos usar el sondeo.
 
+### Actualización por ramas
+
+`Engine::track_partitioned` se activa explícitamente en árboles locales
+estables sin enlaces duros entre ramas. Conserva el aviso recursivo general
+y añade un aviso de cambios de directorio en la raíz y otro recursivo por
+subcarpeta directa. Admite de 2 a 64 subcarpetas y hasta 4.096 entradas
+directas. En red, fuera de estos límites o si falla el registro adicional,
+usa el recorrido completo. `watched_branches()` indica la cobertura.
+
+`update` relee la raíz y las ramas con avisos. Los descendientes de cada
+rama forman un tramo contiguo en el recorrido en profundidad. El motor copia
+los tramos intactos, reajusta padres y posiciones y mezcla su orden anterior
+con los registros recién ordenados. El desempate por posición se conserva
+al visitar las ramas en orden de nombre. Solo se reutilizan índices creados
+por el escáner de la sesión. En carpetas visitadas se reutiliza la fecha de
+la consulta directa porque el listado del padre puede devolver una anterior.
+
+Los cambios de directorios en la raíz obligan a rearmar los avisos y releer
+todo. También se relee todo si cambian todas las ramas o no se puede atribuir
+una señal. Los avisos pueden perderse. Usar `reconcile` periódicamente y
+ante dudas para armar otro seguimiento y recorrer el árbol completo, incluso
+sin señal. El consumidor conserva la vista anterior hasta recibir la nueva.
+La reutilización evita E/S en ramas intactas, pero sigue copiando en memoria
+una cantidad de datos proporcional al tamaño del índice.
+
 `ntfs::Volume` expone páginas opcionales de [MFT](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_enum_usn_data)
 y del [diario USN](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_usn_journal).
 Solo lee registros V2. Un salto de diario exige reconstruir. Las referencias

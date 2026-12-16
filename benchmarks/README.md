@@ -1,5 +1,32 @@
 # Referencia de rendimiento de IraFiles
 
+## Actualización por ramas · 16 de diciembre de 2026
+
+Ejecutar `cargo bench --bench engine -- --refresh --full` en Windows.
+La [serie final](2026-12-16/refresh.csv) usa NTFS, caché caliente, perfil
+release, 32 directorios con 320 archivos cada uno y 31 parejas tras una de
+calentamiento. No se reconfirmó la unidad física. Sin `--full` usa 4 × 25.
+Se alterna el orden de los dos seguimientos. Se modifica un archivo en
+una rama rotatoria o uno en cada rama antes de cronometrar. El intervalo
+incluye el envío al trabajador y la espera hasta la nueva vista. Después
+se comparan rutas, tipo, fecha, tamaño y orden de ambas con una tercera
+reconstrucción. No incluye registrar avisos ni construir el índice inicial.
+
+| Ramas modificadas | Completo, mediana / p95 | Selectivo, mediana / p95 |
+|---|---:|---:|
+| Una | 7,705 / 9,146 ms | 0,772 / 1,074 ms |
+| Todas | 7,754 / 10,344 ms | 7,942 / 9,609 ms |
+
+Con cambios locales la mediana cayó un 90,0 %. Con todas las ramas
+modificadas subió un 2,4 %. Ambas estrategias usan IraFiles. La comparación
+con Win32 de listado de un nivel mide otra operación.
+
+La [referencia previa](2026-12-16/refresh-before.csv) dio 8,09 ms.
+[Reutilizar ramas y ordenar todo](2026-12-16/refresh-sort.csv) dio 2,41 ms.
+[Mezclar el orden conservado](2026-12-16/refresh-merge.csv) bajó a 0,75 ms.
+Al [corregir fechas de directorios](2026-12-16/refresh-stamps.csv) se
+repitió la prueba con 0,77 ms. Estas cuatro series solo cambian una rama.
+
 ## Proceso nuevo y memoria residente · 16 de diciembre de 2026
 
 `cargo bench --bench engine -- --resident --full` usa 10.000 entradas

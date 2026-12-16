@@ -1,0 +1,3 @@
+case,branches,files_per_branch,median_ns,p95_ns
+full,32,320,7666700,9690500
+partitioned,32,320,751900,1052900

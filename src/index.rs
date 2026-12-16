@@ -23,7 +23,7 @@ fn push_name(names: &mut Vec<u8>, name: &OsStr) -> io::Result<(u32, u32)> {
     Ok((start, packed(names.len())?))
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Row {
     parent: u32,
     start: u32,
@@ -129,7 +129,7 @@ pub(crate) fn is_link(metadata: &fs::Metadata) -> bool {
     metadata.is_symlink()
 }
 
-fn check_directory(path: &Path) -> io::Result<()> {
+pub(crate) fn check_directory(path: &Path) -> io::Result<fs::Metadata> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.is_dir() || is_link(&metadata) {
         return Err(io::Error::new(
@@ -137,10 +137,135 @@ fn check_directory(path: &Path) -> io::Result<()> {
             "Expected a directory without a reparse point",
         ));
     }
-    Ok(())
+    Ok(metadata)
+}
+
+// The iterative scanner emits all direct children first, then visits
+// subtrees depth first. Each root child's descendants occupy one span.
+struct Branches<'a> {
+    index: &'a Index,
+    ranges: std::collections::HashMap<&'a OsStr, Branch>,
+    relocated: Vec<u32>,
+    fresh: Vec<u32>,
+}
+
+struct Branch {
+    parent: u32,
+    span: std::ops::Range<usize>,
+}
+
+impl Branches<'_> {
+    // Root children are visited in native name order in both snapshots.
+    // Remapping preserves the relative ID order of all surviving branches,
+    // including the tie-break for identical names in different directories.
+    fn merge(
+        mut self,
+        count: u32,
+        compare: impl Fn(&u32, &u32) -> std::cmp::Ordering,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> io::Result<Vec<u32>> {
+        self.fresh.sort_unstable_by(&compare);
+        let mut fresh = self.fresh.into_iter().peekable();
+        let mut result = Vec::with_capacity(count as usize);
+        for &id in &self.index.by_name {
+            if cancelled() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let new = self.relocated[id as usize];
+            if new == ROOT {
+                continue;
+            }
+            while let Some(next) = fresh.next_if(|v| compare(v, &new).is_lt()) {
+                result.push(next);
+            }
+            result.push(new);
+        }
+        result.extend(fresh);
+        debug_assert_eq!(result.len(), count as usize);
+        Ok(result)
+    }
+
+    fn append(
+        &mut self,
+        branch: &Branch,
+        parent: u32,
+        names: &mut Vec<u8>,
+        rows: &mut Vec<Row>,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> io::Result<()> {
+        let base = rows.len();
+        for id in branch.span.clone() {
+            let row = &self.index.rows[id];
+            self.relocated[id] = packed(rows.len())?;
+            if cancelled() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let (start, end) = push_name(names, row.name(&self.index.names))?;
+            let parent = if row.parent == branch.parent {
+                parent
+            } else {
+                packed(base + (row.parent as usize - branch.span.start))?
+            };
+            rows.push(Row {
+                parent,
+                start,
+                end,
+                ..row.clone()
+            });
+        }
+        Ok(())
+    }
 }
 
 impl Index {
+    /// Only called on complete snapshots produced by scan_tree, never on a disk cache.
+    #[cfg(windows)]
+    pub(crate) fn refresh_branches(
+        &self,
+        clean: &std::collections::HashSet<std::ffi::OsString>,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> io::Result<Self> {
+        let roots = self.rows.partition_point(|r| r.parent == ROOT);
+        let mut ranges = std::collections::HashMap::new();
+        let mut start = roots;
+        while start < self.rows.len() {
+            let parent = self.rows[start].parent;
+            let mut end = start + 1;
+            // Siblings refer directly to the top-level parent, including
+            // every entry of its initial directory batch.
+            while end < self.rows.len()
+                && (self.rows[end].parent == parent || self.rows[end].parent as usize >= start)
+            {
+                if cancelled() {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                end += 1;
+            }
+            let name = self.rows[parent as usize].name(&self.names);
+            if clean.contains(name) {
+                ranges.insert(
+                    name,
+                    Branch {
+                        parent,
+                        span: start..end,
+                    },
+                );
+            }
+            start = end;
+        }
+        Self::scan_tree(
+            &self.root,
+            false,
+            cancelled,
+            Some(Branches {
+                index: self,
+                ranges,
+                relocated: vec![ROOT; self.rows.len()],
+                fresh: Vec::new(),
+            }),
+        )
+    }
+
     /// Scan a directory tree without descending into links or mount points.
     /// Each hard link keeps its own name. An inaccessible subtree fails the build.
     pub fn build(root: impl AsRef<Path>) -> io::Result<Self> {
@@ -152,13 +277,13 @@ impl Index {
         root: impl AsRef<Path>,
         cancelled: impl FnMut() -> bool,
     ) -> io::Result<Self> {
-        Self::scan_tree(root.as_ref(), false, cancelled)
+        Self::scan_tree(root.as_ref(), false, cancelled, None)
     }
 
     /// Allow inaccessible subdirectories on a volume. Inspect [Index::skipped]
     /// before treating search results as complete. Root and entry errors still fail.
     pub fn accessible(root: impl AsRef<Path>) -> io::Result<Self> {
-        Self::scan_tree(root.as_ref(), true, || false)
+        Self::scan_tree(root.as_ref(), true, || false, None)
     }
 
     /// Subtrees that could not be opened during a best-effort scan.
@@ -170,17 +295,34 @@ impl Index {
         root: &Path,
         partial: bool,
         mut cancelled: impl FnMut() -> bool,
+        mut reuse: Option<Branches<'_>>,
     ) -> io::Result<Self> {
         let mut skipped = Vec::new();
         let root = std::path::absolute(root)?;
-        let mut names = Vec::new();
-        let mut rows = Vec::new();
+        let mut names = Vec::with_capacity(reuse.as_ref().map_or(0, |r| r.index.names.len()));
+        let mut rows: Vec<Row> =
+            Vec::with_capacity(reuse.as_ref().map_or(0, |r| r.index.rows.len()));
         let mut pending = vec![(ROOT, root.clone())];
         while let Some((parent, path)) = pending.pop() {
             if cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            let directory = match check_directory(&path).and_then(|_| fs::read_dir(&path)) {
+            if let Some(old) = &mut reuse
+                && parent != ROOT
+                && rows[parent as usize].parent == ROOT
+                && let Some(branch) = old.ranges.remove(rows[parent as usize].name(&names))
+            {
+                old.append(&branch, parent, &mut names, &mut rows, &mut cancelled)?;
+                continue;
+            }
+            let directory = match check_directory(&path).and_then(|meta| {
+                // NTFS can report a stale directory timestamp in the parent
+                // listing until the child is opened. Reuse its direct metadata.
+                if parent != ROOT {
+                    rows[parent as usize].modified = meta.modified()?;
+                }
+                fs::read_dir(&path)
+            }) {
                 Ok(dir) => dir,
                 Err(error) if partial && parent != ROOT => {
                     skipped.push((path, error));
@@ -216,6 +358,9 @@ impl Index {
             }
             // Stable IDs across polls even if the filesystem changes enumeration order.
             rows[start..].sort_unstable_by(|a, b| a.name(&names).cmp(b.name(&names)));
+            if let Some(old) = &mut reuse {
+                old.fresh.extend(packed(start)?..packed(rows.len())?);
+            }
             for id in (start..rows.len()).rev() {
                 if rows[id].kind == Kind::Directory {
                     pending.push((packed(id)?, path.join(rows[id].name(&names))));
@@ -224,13 +369,20 @@ impl Index {
         }
         rows.shrink_to_fit();
         names.shrink_to_fit();
-        let mut by_name: Vec<_> = (0..packed(rows.len())?).collect();
-        by_name.sort_unstable_by(|&a, &b| {
+        let count = packed(rows.len())?;
+        let compare = |&a: &u32, &b: &u32| {
             rows[a as usize]
                 .name(&names)
                 .cmp(rows[b as usize].name(&names))
                 .then(a.cmp(&b))
-        });
+        };
+        let by_name = if let Some(old) = reuse {
+            old.merge(count, compare, cancelled)?
+        } else {
+            let mut ids: Vec<_> = (0..count).collect();
+            ids.sort_unstable_by(compare);
+            ids
+        };
         Ok(Self {
             root,
             rows,

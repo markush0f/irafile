@@ -41,6 +41,14 @@ frente a 364 del lector estándar. Se mide el asignador Rust y se excluyen
 los búferes del sistema. Ambos listados completos alcanzaron 133.220.274
 bytes de pico. Los nombres sobreviven al iterador sin retener su búfer.
 
+## Actualización por ramas
+
+Durante una actualización selectiva conviven las dos vistas, una tabla
+temporal de cuatro bytes por fila anterior y un vector de posiciones de
+filas recién leídas. La capacidad inicial replica el tamaño anterior.
+Se añaden hasta 65 identificadores de notificación por árbol. El perfil
+residente anterior corresponde al motor sin seguimiento selectivo.
+
 ## Índice real de un millón de entradas
 
 La [primera ejecución](benchmarks/2026-12-16/scale.csv) del 16 de diciembre

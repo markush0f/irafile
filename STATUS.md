@@ -15,8 +15,12 @@ en [benchmarks](benchmarks/README.md).
 - El índice recursivo estándar retiene 47,50 bytes por entrada en la
   serie de un millón. Permite persistencia, filtros y comodines. Una copia
   persistida puede estar desactualizada. Los avisos agrupan cambios y
-  desencadenan un recorrido en el siguiente update. Mantener sondeo para
-  recuperar eventos perdidos.
+  desencadenan un recorrido en el siguiente update. El modo opcional
+  track_partitioned relee las ramas modificadas de árboles locales sin
+  enlaces duros cruzados. Con una de 32 ramas modificada pasó de 7,70 a
+  0,77 ms. Con cambios en todas empeoró un 2,4 %. Usar reconcile para
+  recuperar eventos perdidos. Se corrigieron fechas de directorios
+  obsoletas usando la consulta directa durante el recorrido.
 - Engine crea hilos al primer uso para reducir el arranque. La primera
   entrada llegó en 218 µs dentro del proceso. Empeoró el primer bloque
   de 50. Hay colas acotadas para disco, red, búsqueda, índice, escrituras
@@ -28,9 +32,14 @@ en [benchmarks](benchmarks/README.md).
 ## Validación
 
 Pasaron formato, Clippy ordinario y con todas las características,
-52 pruebas en debug y release, 50 con todas las características y dos
+documentación con advertencias como errores, 54 pruebas en debug y release,
+52 con todas las características y dos
 pruebas opcionales de vídeo AVI y USN por archivo. Se ejecutaron las dos
-series rápidas, el ejemplo release sobre src y la comparación grande.
+series rápidas, el ejemplo release sobre src y la comparación de refresco
+completo frente a selectivo. La comparación Win32 de listado es anterior.
+Las pruebas de refresco pasaron 20 repeticiones en release antes de añadir
+la reconciliación forzada. Verifican renombrados, cambios simultáneos,
+persistencia, remapeo de padres y la alternativa de recorrido completo.
 Se comprobaron BMP, invalidación, saturación simulada de red, cancelación,
 conflictos y lectura de caché dañada. Las series interactivas y del millón
 son anteriores al último ajuste de búfer. La nueva prueba de 31 procesos

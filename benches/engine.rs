@@ -19,6 +19,9 @@ mod metrics;
 #[path = "common/paths.rs"]
 mod paths;
 #[cfg(all(windows, not(feature = "profile-memory")))]
+#[path = "common/refresh.rs"]
+mod refresh;
+#[cfg(all(windows, not(feature = "profile-memory")))]
 #[path = "common/resident.rs"]
 mod resident;
 #[cfg(feature = "profile-memory")]
@@ -102,6 +105,7 @@ fn main() -> io::Result<()> {
         mode.as_str(),
         "--interactive"
             | "--resident"
+            | "--refresh"
             | "--scale"
             | "--diagnose"
             | "--windows"
@@ -135,6 +139,8 @@ fn main() -> io::Result<()> {
             "--interactive" => interactive::run(full)?,
             #[cfg(all(windows, not(feature = "profile-memory")))]
             "--resident" => resident::run(full)?,
+            #[cfg(all(windows, not(feature = "profile-memory")))]
+            "--refresh" => refresh::run(full)?,
             _ => {
                 return Err(io::Error::other(
                     "Unsupported mode for this platform or feature set",
