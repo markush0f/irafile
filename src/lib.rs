@@ -1,6 +1,9 @@
 mod index;
 #[cfg(windows)]
 pub mod operations;
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod test_support;
 pub use index::{Hit, Index, Monitor, Query};
 mod scan;
 pub use scan::{Detail, ScanEntry, ScanError, scan, scan_filtered};
@@ -32,24 +35,47 @@ pub struct Entry {
 pub fn list(path: impl AsRef<Path>) -> io::Result<Vec<Entry>> {
     let root = path.as_ref();
     let mut entries = Vec::new();
+    let mut directories = Vec::new();
     for item in scan(root, Detail::Sizes)? {
         let item = item?;
-        entries.push(Entry {
+        let group = if item.kind == Kind::Directory {
+            &mut directories
+        } else {
+            &mut entries
+        };
+        group.push(Entry {
             path: item.name.into(),
             kind: item.kind,
             bytes: item.bytes,
         });
     }
-    // Siblings share the same parent and each name is a single normal component.
-    // Compare native names directly to avoid parsing the common path on every comparison.
+    // Keep already ordered runs of siblings intact when files and directories
+    // are interleaved. Never assume that the file system returns sorted names.
+    directories.sort_unstable_by(|a, b| a.path.as_os_str().cmp(b.path.as_os_str()));
     entries.sort_unstable_by(|a, b| {
         a.kind
             .cmp(&b.kind)
             .then_with(|| a.path.as_os_str().cmp(b.path.as_os_str()))
     });
-    // Expand names in place so only one vector is needed.
+    let count = directories.len();
+    if entries.is_empty() {
+        entries = directories;
+    } else if count > 0 {
+        entries.extend(directories);
+        entries.rotate_right(count);
+    }
+    // Expand names only after releasing the temporary directory buffer.
     for entry in &mut entries {
-        entry.path = root.join(&entry.path);
+        entry.path = child_path(root, &entry.path);
     }
     Ok(entries)
+}
+
+// Names are direct children. Reserve space for both components and one separator
+// so appending the name does not need to grow a copy of the root.
+fn child_path(root: &Path, name: &Path) -> PathBuf {
+    let mut path = PathBuf::with_capacity(root.as_os_str().len() + name.as_os_str().len() + 1);
+    path.push(root);
+    path.push(name);
+    path
 }

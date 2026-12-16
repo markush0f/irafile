@@ -40,7 +40,12 @@ Consumidor de la biblioteca
 original y ordena por tipo y nombre nativo. Como todas las entradas son
 hijas directas de la misma raíz, comparar nombres conserva el orden por
 ruta. Esta equivalencia no se presupone para recorridos recursivos.
-Después sustituye cada nombre por la ruta completa en el mismo vector.
+Durante la lectura mantiene los directorios en un vector temporal para
+aprovechar las secuencias ya ordenadas. Ordena ambos grupos, los combina
+con los directorios al principio y libera el vector auxiliar antes de
+sustituir cada nombre por la ruta completa en el vector de salida.
+Para construir cada ruta, `child_path` reserva espacio para la raíz, el
+separador y el nombre, conservando las reglas nativas de `PathBuf::push`.
 
 [`scan(&Path, Detail)`](src/scan.rs) abre un iterador síncrono de un nivel.
 Cada `ScanEntry` conserva su nombre y toma prestada la raíz del llamador.

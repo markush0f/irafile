@@ -6,6 +6,21 @@ listado completo, ordenar los nombres y sustituirlos por sus rutas en el
 mismo vector. El [diagnóstico de ordenación](benchmarks/README.md) mide
 el listado real. Las cifras de abajo corresponden al experimento sintético.
 
+## Índice real de un millón de entradas
+
+El 16 de diciembre de 2026 se ejecutó `--scale --full` con un millón
+de entradas en NTFS, incluidas 100.000 carpetas vacías. La construcción
+registró 2.550.047 llamadas al asignador, 88.750.062 bytes retenidos y
+101.502.230 bytes de pico adicional. Los **88,75 bytes por nombre** incluyen
+la raíz, los registros, sus nombres propios, la capacidad y el vector de
+posiciones para búsqueda binaria. Cumple la meta de menos de 100 bytes
+retenidos en esta distribución de nombres cortos. El pico la supera.
+
+Estas cifras excluyen memoria interna del sistema y del asignador. Una
+reconciliación puede retener dos índices simultáneamente. Nombres largos,
+permisos parciales y árboles de otra forma pueden cambiar los resultados.
+El experimento sintético anterior sigue siendo un control independiente.
+
 ## Resultados para 10.000 entradas
 
 | Raíz | Representación | Bytes por entrada | Reservas y redimensionamientos | Pico adicional en bytes |

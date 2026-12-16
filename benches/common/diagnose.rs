@@ -44,30 +44,45 @@ fn sample(root: &Path, n: usize, reverse: bool) -> io::Result<[u128; 5]> {
     drop((old_result, new_result));
 
     // Use a separate pass to keep stage timers out of the paired comparison.
-    let (read_ns, entries) = timed(|| -> io::Result<Vec<Entry>> {
+    let (read_ns, entries) = timed(|| -> io::Result<_> {
         let mut entries = Vec::new();
+        let mut directories = Vec::new();
         for item in scan(root, Detail::Sizes)? {
             let item = item?;
-            entries.push(Entry {
+            let group = if item.kind == irafiles::Kind::Directory {
+                &mut directories
+            } else {
+                &mut entries
+            };
+            group.push(Entry {
                 path: item.name.into(),
                 kind: item.kind,
                 bytes: item.bytes,
             });
         }
-        Ok(entries)
+        Ok((entries, directories))
     });
-    let mut entries = entries?;
-    assert_eq!(entries.len(), n);
+    let (mut entries, mut directories) = entries?;
+    assert_eq!(entries.len() + directories.len(), n);
     let (sort_ns, ()) = timed(|| {
+        directories.sort_unstable_by(|a, b| a.path.as_os_str().cmp(b.path.as_os_str()));
         entries.sort_unstable_by(|a, b| {
             a.kind
                 .cmp(&b.kind)
                 .then_with(|| a.path.as_os_str().cmp(b.path.as_os_str()))
-        })
+        });
+        let count = directories.len();
+        entries.extend(directories);
+        entries.rotate_right(count);
     });
     let (paths_ns, ()) = timed(|| {
         for entry in &mut entries {
-            entry.path = root.join(&entry.path);
+            let mut path = std::path::PathBuf::with_capacity(
+                root.as_os_str().len() + entry.path.as_os_str().len() + 1,
+            );
+            path.push(root);
+            path.push(&entry.path);
+            entry.path = path;
         }
     });
     black_box(&entries);

@@ -10,6 +10,11 @@ mod fixtures;
 mod memory;
 #[path = "common/metrics.rs"]
 mod metrics;
+#[path = "common/paths.rs"]
+mod paths;
+#[cfg(feature = "profile-memory")]
+#[path = "common/scale.rs"]
+mod scale;
 #[path = "common/scanner.rs"]
 mod scanner;
 
@@ -58,22 +63,42 @@ fn save(csv: &str, full: bool, suffix: &str) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(all(windows, not(feature = "profile-memory")))]
+#[path = "common/windows.rs"]
+mod windows;
+
 fn main() -> io::Result<()> {
-    #[cfg(not(feature = "profile-memory"))]
-    if std::env::args().nth(1).as_deref() == Some("--diagnose") {
-        let args: Vec<_> = std::env::args()
+    let mode = std::env::args().nth(1).unwrap_or_default();
+    if matches!(
+        mode.as_str(),
+        "--scale" | "--diagnose" | "--windows" | "--paths"
+    ) {
+        let flags: Vec<_> = std::env::args()
             .skip(2)
             .filter(|a| a != "--bench")
             .collect();
-        let full = match args.as_slice() {
+        let full = match flags.as_slice() {
             [] => false,
             [flag] if flag == "--full" => true,
-            _ => return Err(io::Error::other("Usage: --diagnose [--full]")),
+            _ => return Err(io::Error::other("Only --full is supported in this mode")),
         };
-        let csv = diagnose::run(full)?;
+        let csv = match mode.as_str() {
+            "--paths" => paths::run(full)?,
+            #[cfg(feature = "profile-memory")]
+            "--scale" => scale::run(if full { 1_000_000 } else { 100 })?,
+            #[cfg(not(feature = "profile-memory"))]
+            "--diagnose" => diagnose::run(full)?,
+            #[cfg(all(windows, not(feature = "profile-memory")))]
+            "--windows" => windows::run(full)?,
+            _ => {
+                return Err(io::Error::other(
+                    "Unsupported mode for this platform or feature set",
+                ));
+            }
+        };
         print!("{csv}");
         if !cfg!(debug_assertions) {
-            save(&csv, full, "-diagnose")?;
+            save(&csv, full, &mode[1..])?;
         }
         return Ok(());
     }

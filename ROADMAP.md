@@ -52,7 +52,7 @@ revisión `158fcc5`. El escenario de caché fría queda sin medir.
   simulados de acceso y cambios durante la lectura.
 - [x] Verificar acceso denegado real, uniones NTFS y liberación de recursos en Windows.
 - [ ] Verificar enlaces simbólicos en un entorno que permita crearlos.
-- [ ] Comparar con `FindFirstFileExW` y valorar `NtQueryDirectoryFile` solo
+- [x] Comparar con `FindFirstFileExW` y valorar `NtQueryDirectoryFile` solo
   si el perfil muestra que la enumeración sigue limitando el rendimiento.
 
 **Criterio de cierre.** Verificar equivalencia del listado, liberación de
@@ -80,6 +80,13 @@ de árboles y atributos de seguridad.
 | 4.0 | Monitorización, invalidación de caché y evaluación de USN Journal | Simular pérdida de eventos y comprobar que el índice vuelve a coincidir con el disco. |
 | 5.0 | Copiar, mover, renombrar y eliminar | Probar conflictos, interrupciones y recuperación en datos desechables. Verificar el contenido de las copias. |
 | 6.0 | Optimización según los perfiles obtenidos | Medir el efecto de cada cambio por separado y conservar una referencia reproducible. |
+
+La fase 6 incluye medidas por parejas con Win32, reserva de capacidad y
+agrupación previa. Se conserva la enumeración estándar por compatibilidad
+y por el resultado similar del listado completo. La enumeración aislada
+sigue siendo más rápida en Win32. Quedan como experimentos opcionales
+`NtQueryDirectoryFile`, SIMD y paralelismo, sin resultados atribuidos.
+Los [resultados](benchmarks/README.md) incluyen regresiones y alcance.
 
 ## Objetivos experimentales
 

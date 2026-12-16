@@ -29,7 +29,7 @@ pub struct ScanEntry<'a> {
 impl ScanEntry<'_> {
     /// Builds a relative or absolute path from the supplied root.
     pub fn path(&self) -> PathBuf {
-        self.root.join(&self.name)
+        crate::child_path(self.root, self.name.as_ref())
     }
 }
 

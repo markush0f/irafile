@@ -4,6 +4,41 @@ use irafiles::{Kind, list};
 use std::{fs, io};
 
 #[test]
+fn directory_only_and_mixed_listings_use_the_same_order() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    for name in ["z", "B", "a", "m"] {
+        fs::create_dir(dir.0.join(name))?;
+    }
+    let expected = ["B", "a", "m", "z"].map(|s| dir.0.join(s));
+    let directories = list(&dir.0)?;
+    assert_eq!(directories.len(), expected.len());
+    for (entry, path) in directories.iter().zip(&expected) {
+        assert_eq!(&entry.path, path);
+        assert_eq!(entry.kind, Kind::Directory);
+    }
+    fs::write(dir.0.join("0"), b"")?;
+    let mixed = list(&dir.0)?;
+    assert_eq!(mixed.len(), expected.len() + 1);
+    for (entry, path) in mixed.iter().zip(&expected) {
+        assert_eq!(&entry.path, path);
+    }
+    assert_eq!(mixed.last().unwrap().kind, Kind::File);
+    Ok(())
+}
+
+#[test]
+fn expanded_paths_match_native_join_for_different_root_forms() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let name = "child.txt";
+    fs::write(dir.0.join(name), b"")?;
+    for root in [dir.0.join("."), dir.0.join(""), fs::canonicalize(&dir.0)?] {
+        let entries = list(&root)?;
+        assert_eq!(entries[0].path.as_os_str(), root.join(name).as_os_str());
+    }
+    Ok(())
+}
+
+#[test]
 fn native_name_order_matches_full_path_order() -> io::Result<()> {
     let dir = TestDir::new()?;
     let root = dir.0.join("nested").join(".");

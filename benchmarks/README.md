@@ -5,7 +5,91 @@ Medición del 16 de diciembre de 2026 con el motor de `158fcc5` y el
 Intel Core i5-12400F, SSD NVMe, volumen C con NTFS, Rust 1.94.1 y perfil
 optimizado de Cargo. Las pruebas tienen calentamiento. No medimos caché fría.
 
-## Resultados
+## Comparación con Windows y escala del índice
+
+Las siguientes variantes usan 100 entradas si se omite `--full`. La prueba
+de escala completa crea un millón de entradas reales en el directorio
+temporal. Reservar espacio y dejar que termine la limpieza antes de lanzar
+otra serie. Los históricos locales se guardan en `benchmarks/history`
+por revisión con sufijos `-windows`, `-scale` y `-paths`.
+
+```powershell
+cargo bench --bench engine -- --windows --full
+cargo bench --bench engine --features profile-memory -- --scale --full
+cargo bench --bench engine -- --paths --full
+cargo bench --bench engine --features profile-memory -- --paths --full
+```
+
+En Windows se alternan tres implementaciones en la misma carpeta durante
+31 rondas tras una de calentamiento. `ira` usa IraFiles. `win` llama
+directamente a `FindFirstFileExW` con `FindExInfoBasic` y `FindNextFileW`.
+`large` activa también `FIND_FIRST_EX_LARGE_FETCH`. Se verifican nombres,
+tipos, tamaños, rutas y orden antes de medir. La columna `ira_vs_case_pct`
+es la mediana de la diferencia porcentual por pareja. Un valor negativo
+favorece a IraFiles. Son comparaciones con código Win32 de referencia,
+sin medir la interfaz ni los servicios de búsqueda de Windows.
+
+- `first` incluye el cierre del recorrido y solicita tamaños. Difiere de
+  la serie inicial de primera entrada, que excluye cierre y tamaños.
+- `sizes` consume todas las entradas sin ordenar. `list` incluye rutas y
+  ordenación por tipo y nombre en las tres variantes.
+- `lookup` devuelve nombre, tipo y tamaño del mismo archivo existente.
+  IraFiles reutiliza una instantánea en memoria. Win32 consulta el nombre
+  directamente en disco con caché caliente. La construcción del índice
+  se informa por separado. Estas consultas tienen distinta frescura.
+- `--scale` mide las asignaciones de una construcción completa y vuelve a
+  construir el índice para comparar 31 búsquedas lineales y binarias por
+  nombre con acierto, alternando el orden. Se mide hasta el primer resultado,
+  sin reconstruir la ruta. El contador de memoria está activo en ambas
+  variantes. El índice es compartido y las columnas de memoria se repiten.
+- `--paths` comprueba la igualdad de las rutas nativas y ejecuta el listado
+  con `join`, reserva previa y reserva con agrupación, en ese orden. Las series
+  de tiempos y asignaciones se ejecutan por separado.
+
+### Resultados del 16 de diciembre de 2026
+
+Mediana / p95 en milisegundos para 100.000 entradas del mismo directorio,
+con caché caliente y perfil release. El [CSV final](2026-12-16/windows-grouped.csv)
+incluye también 10.000 entradas. Se conserva la [primera serie](2026-12-16/windows-reserved.csv)
+con reserva de capacidad y sin separar directorios al ordenar.
+
+| Operación | IraFiles | Win32 | Win32 con lectura ampliada |
+|---|---:|---:|---:|
+| Primera con cierre | 0,036 / 0,047 | 0,0345 / 0,047 | 0,1758 / 0,199 |
+| Recorrido con tamaños | 43,811 / 50,439 | 38,108 / 51,259 | 42,056 / 48,232 |
+| Listado ordenado | 60,591 / 73,297 | 60,201 / 70,913 | 63,614 / 74,517 |
+| Nombre exacto | 0,0006 / 0,0007 | 0,0252 / 0,0274 | 0,0252 / 0,0300 |
+
+El listado queda cerca de Win32. La diferencia mediana por pareja fue
+−0,49 %, aunque la mediana independiente de IraFiles fue superior. No
+hay una ventaja estable. Con 10.000 entradas las medianas del listado
+fueron 6,329 y 6,020 ms respectivamente. Win32 sin lectura ampliada
+ganó la enumeración en ambos tamaños. El índice acelera consultas repetidas.
+Su construcción inicial costó 70,148 y 752,669 ms para 10.000 y 100.000
+entradas respectivamente en una sola observación por tamaño. La consulta
+en memoria no representa una búsqueda desde cero con la consola.
+
+Sobre [un millón de entradas](2026-12-16/scale.csv), el tiempo hasta el
+primer acierto fue 3,6 µs de mediana y 5,7 µs de p95 por búsqueda binaria.
+El recorrido lineal del índice tardó 3,652 y 4,493 ms. La muestra de
+nombres es determinista y no cubre consultas sin aciertos ni subcadenas.
+Se retuvieron [88,75 bytes por entrada](../MEMORY.md). La prueba de escala
+partió de `d37f233`, con cambios locales y verificaciones durante la
+preparación de la carpeta. Las series de Windows y rutas se ejecutaron
+secuencialmente sobre `35bc103` con cambios locales.
+
+En [la comparación de rutas](2026-12-16/paths.csv) la mediana / p95
+en ms para 100.000 entradas pasó de 67,261 / 73,288 con `join` a
+64,449 / 73,396 al reservar capacidad y 59,520 / 66,584 al separar
+directorios. Con 10.000 hubo una regresión de 6,119 / 6,970 a
+6,297 / 8,790 ms. Se conserva la agrupación por la mejora en la carga
+grande. Las [llamadas al asignador](2026-12-16/paths-allocations.csv)
+bajaron de 375.021 a 275.034 en la carpeta grande y el pico de
+19.540.050 a 14.690.050 bytes. La agrupación añade 13 llamadas frente
+a la reserva sola. El diagnóstico por etapas también incluye la agrupación
+y reserva desde este cambio. Tratar su serie anterior como histórica.
+
+## Resultados iniciales
 
 Medianas en milisegundos. La primera columna temporal incluye la apertura
 y la obtención de nombre y tipo, o la detección de fin si no hay entradas.

@@ -286,3 +286,24 @@ impl Monitor {
         Ok(changed)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalidation_replaces_damaged_lookup_table_even_when_rows_match() -> io::Result<()> {
+        let dir = crate::test_support::TestDir::new()?;
+        fs::write(dir.0.join("record"), b"data")?;
+        let mut monitor = Monitor::open(&dir.0)?;
+        monitor.index.by_name.clear();
+        monitor.invalidate();
+        assert!(monitor.snapshot().is_none());
+        assert!(monitor.poll()?);
+        let restored = monitor.snapshot().unwrap();
+        let hit = restored.search(Query::default()).next().unwrap();
+        assert_eq!(hit.name(), "record");
+        assert_eq!(hit.bytes(), Some(4));
+        Ok(())
+    }
+}
