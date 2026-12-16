@@ -4,6 +4,33 @@ use irafiles::{Kind, list};
 use std::{fs, io};
 
 #[test]
+fn native_name_order_matches_full_path_order() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let root = dir.0.join("nested").join(".");
+    fs::create_dir(dir.0.join("nested"))?;
+    for name in [
+        "file-2",
+        "file-10",
+        ".hidden",
+        "A",
+        "a.txt",
+        "a-b",
+        "a.b",
+        "\u{e000}",
+        "\u{1f4c1}",
+    ] {
+        fs::write(root.join(name), b"")?;
+    }
+    let mut expected = fs::read_dir(&root)?
+        .map(|item| item.map(|entry| entry.path()))
+        .collect::<io::Result<Vec<_>>>()?;
+    expected.sort_unstable();
+    let actual: Vec<_> = list(&root)?.into_iter().map(|entry| entry.path).collect();
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
+#[test]
 fn empty_directory_returns_no_entries() -> io::Result<()> {
     let dir = TestDir::new()?;
     assert!(list(&dir.0)?.is_empty());

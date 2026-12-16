@@ -44,6 +44,10 @@ revisión `158fcc5`. El escenario de caché fría queda sin medir.
 
 - [x] Implementar el iterador con `std::fs`, detalle opcional y parada anticipada.
 - [x] Adaptar `list` sin cambiar su salida ni su tratamiento de errores.
+- [x] Comparar ambos listados por parejas y [medir por separado](benchmarks/README.md)
+  la enumeración, la construcción de rutas y la ordenación.
+- [x] Ordenar por tipo y nombre nativo, comprobar equivalencia y medir
+  tiempos y asignaciones al construir las rutas después de ordenar.
 - [x] Probar filtros, lotes, carpetas vacías, rutas inexistentes, errores
   simulados de acceso y cambios durante la lectura.
 - [ ] Verificar acceso denegado real, enlaces y liberación de recursos en Windows.

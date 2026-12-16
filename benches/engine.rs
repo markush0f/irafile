@@ -1,6 +1,9 @@
 #[cfg(feature = "profile-memory")]
 #[path = "common/counter.rs"]
 mod counter;
+#[cfg(not(feature = "profile-memory"))]
+#[path = "common/diagnose.rs"]
+mod diagnose;
 #[path = "common/fixtures.rs"]
 mod fixtures;
 #[path = "common/memory.rs"]
@@ -56,6 +59,24 @@ fn save(csv: &str, full: bool, suffix: &str) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
+    #[cfg(not(feature = "profile-memory"))]
+    if std::env::args().nth(1).as_deref() == Some("--diagnose") {
+        let args: Vec<_> = std::env::args()
+            .skip(2)
+            .filter(|a| a != "--bench")
+            .collect();
+        let full = match args.as_slice() {
+            [] => false,
+            [flag] if flag == "--full" => true,
+            _ => return Err(io::Error::other("Usage: --diagnose [--full]")),
+        };
+        let csv = diagnose::run(full)?;
+        print!("{csv}");
+        if !cfg!(debug_assertions) {
+            save(&csv, full, "-diagnose")?;
+        }
+        return Ok(());
+    }
     let mut full = false;
     let mut threshold = 10.0_f64;
     let mut current = None;

@@ -28,7 +28,7 @@ cuando tenga una implementación y pruebas.
 
 ```text
 Consumidor de la biblioteca
-  ├─ list(root) → recoge, construye rutas y ordena
+  ├─ list(root) → recoge, ordena y construye rutas
   └─ scan(root, detail) → entrega entradas bajo demanda
           ↑
      Enumerador de directorios
@@ -37,7 +37,10 @@ Consumidor de la biblioteca
 ```
 
 `list` consume `scan` con `Detail::Sizes`, conserva el primer error de E/S
-original y ordena por tipo y ruta completa.
+original y ordena por tipo y nombre nativo. Como todas las entradas son
+hijas directas de la misma raíz, comparar nombres conserva el orden por
+ruta. Esta equivalencia no se presupone para recorridos recursivos.
+Después sustituye cada nombre por la ruta completa en el mismo vector.
 
 [`scan(&Path, Detail)`](src/scan.rs) abre un iterador síncrono de un nivel.
 Cada `ScanEntry` conserva su nombre y toma prestada la raíz del llamador.
@@ -64,7 +67,8 @@ se omitirán por defecto los descensos por enlaces y puntos de reanálisis.
 ## Modelo de memoria
 
 La [comparación de la fase 0.2](MEMORY.md) respalda la raíz compartida
-para el escáner V1. El listado completo construye las rutas al consumir el iterador.
+para el escáner V1. El listado completo reutiliza el vector de nombres
+para evitar retener dos colecciones.
 
 Para recorrer una carpeta, conservar la raíz una vez y entregar nombres
 nativos mediante `OsString`. Construir un `PathBuf` completo solo cuando el

@@ -3,6 +3,18 @@ mod analysis;
 
 const METRICS: [&str; 2] = ["median_ns", "p95_ns"];
 
+#[test]
+#[cfg(not(feature = "profile-memory"))]
+fn paired_change_preserves_measurement_order() {
+    // Both medians are 20, but the duration doubles in 16 of 31 pairs.
+    let mut previous = [20; 31];
+    previous[..15].fill(10);
+    let mut current = [20; 31];
+    current[15] = 40;
+    assert_eq!(analysis::paired_change(&previous, &current).unwrap(), 100.0);
+    assert!(analysis::paired_change(&[0; 31], &current).is_err());
+}
+
 const BASE: &str = "case,n,median_ns,p95_ns\nlist,100,100,200\n";
 
 #[test]

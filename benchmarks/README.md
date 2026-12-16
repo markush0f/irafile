@@ -85,6 +85,73 @@ y muestra los resultados adicionales en la salida de error. Para comparar
 dos históricos del iterador, usar `--compare` y `--baseline` con dos
 archivos de ese sufijo, modalidad y alcance iguales.
 
+## Diagnóstico por parejas · 16 de diciembre de 2026
+
+Antes de optimizar el orden, el diagnóstico ejecutó una copia del algoritmo
+de `9855372` y el primer `list` basado en `scan` sobre la misma carpeta temporal.
+Tras una pareja de calentamiento alterna el orden en 31 parejas. Conserva
+el primer resultado mientras mide el segundo. Comprueba longitud, orden,
+rutas, tipos y tamaños fuera del cronómetro. Usa la carga sintética anterior
+en NTFS, caché caliente y perfil release. El tipo físico de la unidad no
+se pudo verificar de nuevo.
+
+| Operación | 10.000 mediana / p95 (ms) | 100.000 mediana / p95 (ms) |
+|---|---:|---:|
+| Listado anterior | 36,390 / 40,943 | 462,807 / 523,429 |
+| Listado actual | 36,713 / 40,800 | 463,146 / 524,008 |
+| Enumerar con tamaños y guardar nombres | 5,274 / 7,264 | 48,810 / 59,486 |
+| Construir rutas y vector de entradas | 1,464 / 2,401 | 16,247 / 19,090 |
+| Ordenar por tipo y ruta | 30,091 / 35,093 | 400,051 / 450,254 |
+
+La mediana de los cambios porcentuales calculados dentro de cada pareja
+fue +1,87 % con 10.000 entradas y +0,74 % con 100.000. El cálculo conserva
+el orden de las parejas antes de ordenar los cocientes. La subida anterior
+del 47,7 % no se reprodujo. La causa de aquella variación sigue abierta.
+
+Las tres últimas filas proceden de una pasada adicional por pareja.
+Se retienen los nombres para construir rutas sin repetir la lectura y se
+ordena ese vector en el orden recibido del sistema. En producción `list`
+intercala lectura y construcción. Las medianas de estas etapas no son
+aditivas. La ordenación dominaba en ambos tamaños.
+
+## Ordenación por nombre nativo · 16 de diciembre de 2026
+
+El [diagnóstico actual](../benches/common/diagnose.rs) usa `scan` con tamaños
+en ambas variantes. Compara el listado que ordenaba rutas completas con el
+que ordena nombres y los sustituye por sus rutas en el mismo vector.
+Se mantuvieron el equipo, NTFS, release, la carga, el calentamiento y las
+31 parejas alternadas. En todas coincidieron las rutas, tipos, tamaños y orden.
+
+| Operación | 10.000 mediana / p95 (ms) | 100.000 mediana / p95 (ms) |
+|---|---:|---:|
+| Listado por ruta | 32,038 / 35,722 | 445,703 / 524,933 |
+| Listado por nombre | 6,709 / 10,599 | 80,193 / 100,708 |
+| Enumerar y guardar nombres | 4,919 / 6,969 | 54,908 / 66,734 |
+| Ordenar nombres | 0,533 / 0,691 | 8,038 / 11,192 |
+| Construir rutas | 1,222 / 1,962 | 15,640 / 20,744 |
+
+La reducción mediana por pareja fue del 79,22 % y del 82,37 % respectivamente.
+Las tres etapas se miden en una pasada adicional. Ahora domina la enumeración.
+El CSV de diagnóstico cambió de casos y solo es comparable con el mismo método.
+Los CSV principales conservan su formato y las referencias históricas.
+
+En las series completas de asignaciones antes y después, con 100.000
+entradas se mantuvieron las 375.021 llamadas y los 19.540.032 bytes retenidos.
+El pico pasó de 19.540.159 a 19.540.050 bytes. Con 10.000 entradas hubo
+37.518 llamadas en ambos casos y el pico pasó de 2.117.630 a 2.117.522 bytes.
+La traducción de los textos del programa conserva los nombres Unicode
+generados y la longitud de las rutas del experimento de memoria.
+
+```powershell
+cargo bench --bench engine -- --diagnose
+cargo bench --bench engine -- --diagnose --full
+```
+
+La variante rápida usa 100 entradas. El diagnóstico solo mide tiempos.
+Guarda medianas y p95 en nanosegundos en un CSV con sufijo `-diagnose.csv`
+y muestra la variación por parejas en la terminal. Para comparar históricos
+usar dos CSV de diagnóstico del mismo alcance con `--compare` y `--baseline`.
+
 ## Repetir y comparar
 
 Desde la raíz, `cargo bench --bench engine` permite una comprobación rápida

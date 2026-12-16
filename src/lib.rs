@@ -31,11 +31,21 @@ pub fn list(path: impl AsRef<Path>) -> io::Result<Vec<Entry>> {
     for item in scan(root, Detail::Sizes)? {
         let item = item?;
         entries.push(Entry {
-            path: item.path(),
+            path: item.name.into(),
             kind: item.kind,
             bytes: item.bytes,
         });
     }
-    entries.sort_unstable_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.path.cmp(&b.path)));
+    // Siblings share the same parent and each name is a single normal component.
+    // Compare native names directly to avoid parsing the common path on every comparison.
+    entries.sort_unstable_by(|a, b| {
+        a.kind
+            .cmp(&b.kind)
+            .then_with(|| a.path.as_os_str().cmp(b.path.as_os_str()))
+    });
+    // Expand names in place so only one vector is needed.
+    for entry in &mut entries {
+        entry.path = root.join(&entry.path);
+    }
     Ok(entries)
 }

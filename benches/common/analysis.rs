@@ -1,5 +1,16 @@
 use std::io;
 
+// Calculate ratios before sorting to preserve the pairs.
+#[cfg(not(feature = "profile-memory"))]
+pub fn paired_change(previous: &[u128; 31], current: &[u128; 31]) -> io::Result<f64> {
+    if previous.contains(&0) {
+        return Err(io::Error::other("Zero baseline duration"));
+    }
+    let mut ratios: [f64; 31] = std::array::from_fn(|i| current[i] as f64 / previous[i] as f64);
+    ratios.sort_unstable_by(f64::total_cmp);
+    Ok((ratios[15] - 1.0) * 100.0)
+}
+
 // With 31 observations p99 is the maximum. The median interval uses
 // order statistics without assuming a normal distribution.
 #[cfg(not(feature = "profile-memory"))]

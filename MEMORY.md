@@ -2,8 +2,9 @@
 
 **Decisión para V1.** Guardar una sola raíz por recorrido y entregar nombre
 nativo y tipo por entrada, con tamaño opcional. Para quien necesite el
-listado completo, construir cada ruta al consumir la entrada. Evitar guardar
-simultáneamente los dos vectores.
+listado completo, ordenar los nombres y sustituirlos por sus rutas en el
+mismo vector. El [diagnóstico de ordenación](benchmarks/README.md) mide
+el listado real. Las cifras de abajo corresponden al experimento sintético.
 
 ## Resultados para 10.000 entradas
 
