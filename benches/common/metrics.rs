@@ -65,7 +65,7 @@ pub fn measure<T>(
     #[cfg(not(windows))]
     let cpu_ns = "";
     let stats = crate::analysis::summary(&mut times);
-    let rate = if label == "first" || n == 0 || times[15] == 0 {
+    let rate = if label == "first" || label.ends_with("_first") || n == 0 || times[15] == 0 {
         String::new()
     } else {
         (n as u128 * 1_000_000_000 / times[15]).to_string()

@@ -38,7 +38,7 @@ revisión `158fcc5`. El escenario de caché fría queda sin medir.
   para la mediana. Conservar históricos por revisión y comparar las series
   completas con los CSV de referencia sin depender de scripts externos.
 
-## 1.0 Escáner de solo lectura · en curso
+## 1.0 Escáner de solo lectura · integrado en Windows
 
 - [x] Comparar el iterador progresivo de IraFiles con las referencias equivalentes.
 
@@ -51,6 +51,10 @@ revisión `158fcc5`. El escenario de caché fría queda sin medir.
 - [x] Probar filtros, lotes, carpetas vacías, rutas inexistentes, errores
   simulados de acceso y cambios durante la lectura.
 - [x] Verificar acceso denegado real, uniones NTFS y liberación de recursos en Windows.
+- [x] Integrar la lectura NT de 4 a 32 KiB con alternativa estándar y
+  cancelación entre entradas. Probar errores parciales y nombres UTF-16.
+- [x] Medir en caliente entre 100 y un millón de entradas, incluidas
+  cargas de nombres largos y carpetas con predominio de directorios.
 - [ ] Verificar enlaces simbólicos en un entorno que permita crearlos.
 - [x] Comparar con `FindFirstFileExW` y valorar `NtQueryDirectoryFile` solo
   si el perfil muestra que la enumeración sigue limitando el rendimiento.
@@ -81,14 +85,10 @@ de árboles y atributos de seguridad.
 | 5.0 | Copiar, mover, renombrar y eliminar | Probar conflictos, interrupciones y recuperación en datos desechables. Verificar el contenido de las copias. |
 | 6.0 | Optimización según los perfiles obtenidos | Medir el efecto de cada cambio por separado y conservar una referencia reproducible. |
 
-La fase 6 incluye medidas por parejas con Win32, reserva de capacidad y
-agrupación previa. Se conserva la enumeración estándar por compatibilidad
-y por el resultado similar del listado completo. La enumeración aislada
-sigue siendo más rápida en Win32 que con el iterador estándar.
-El experimento con `NtQueryDirectoryFile` compara tamaños de lote
-fijos y variables. Para integrarlo faltan equivalencia ante enlaces,
-errores parciales, filtros y mediciones en otras cargas. SIMD y
-paralelismo siguen sin medir.
+La fase 6 incluye comparación con Win32, reserva de capacidad y agrupación
+previa. En Windows el escáner intenta primero `NtQueryDirectoryFile` y
+mantiene disponible la implementación estándar. SIMD y paralelismo siguen
+sin medir. No se ha certificado el rendimiento con caché fría ni en red.
 Los [resultados](benchmarks/README.md) incluyen regresiones y alcance.
 
 ## Objetivos experimentales

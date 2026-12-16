@@ -6,6 +6,15 @@ listado completo, ordenar los nombres y sustituirlos por sus rutas en el
 mismo vector. El [diagnóstico de ordenación](benchmarks/README.md) mide
 el listado real. Las cifras de abajo corresponden al experimento sintético.
 
+## Enumeración NT de un millón de entradas
+
+El lector reserva 4 KiB al abrir y 32 KiB al solicitar el siguiente lote.
+El [perfil de asignaciones](benchmarks/2026-12-16/million-allocations.csv)
+registró 32.788 bytes de pico adicional durante el recorrido sin ordenar
+frente a 364 del lector estándar. Se mide el asignador Rust y se excluyen
+los búferes del sistema. Ambos listados completos alcanzaron 133.220.274
+bytes de pico. Los nombres sobreviven al iterador sin retener su búfer.
+
 ## Índice real de un millón de entradas
 
 El 16 de diciembre de 2026 se ejecutó `--scale --full` con un millón

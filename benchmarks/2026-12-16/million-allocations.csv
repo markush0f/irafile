@@ -1,0 +1,7 @@
+case,n,calls,retained_bytes,peak_bytes
+mixed_std_first,1000000,6,121,364
+mixed_std_sizes,1000000,1750005,0,364
+mixed_std_list,1000000,2750040,133220256,133220274
+mixed_nt_first,1000000,3,4107,4107
+mixed_nt_sizes,1000000,1750003,0,32788
+mixed_nt_list,1000000,2750038,133220256,133220274

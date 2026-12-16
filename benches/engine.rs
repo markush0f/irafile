@@ -6,6 +6,9 @@ mod counter;
 mod diagnose;
 #[path = "common/fixtures.rs"]
 mod fixtures;
+#[cfg(windows)]
+#[path = "common/matrix.rs"]
+mod matrix;
 #[path = "common/memory.rs"]
 mod memory;
 #[path = "common/metrics.rs"]
@@ -68,10 +71,23 @@ fn save(csv: &str, full: bool, suffix: &str) -> io::Result<()> {
 mod windows;
 
 fn main() -> io::Result<()> {
+    #[cfg(all(windows, feature = "profile-memory"))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--prepared-million")
+    {
+        let root = std::env::args_os()
+            .nth(2)
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let csv = matrix::prepared(std::path::Path::new(&root))?;
+        print!("{csv}");
+        save(&csv, true, "-million")?;
+        return Ok(());
+    }
     let mode = std::env::args().nth(1).unwrap_or_default();
     if matches!(
         mode.as_str(),
-        "--scale" | "--diagnose" | "--windows" | "--paths" | "--batches"
+        "--scale" | "--diagnose" | "--windows" | "--paths" | "--batches" | "--matrix" | "--million"
     ) {
         let flags: Vec<_> = std::env::args()
             .skip(2)
@@ -83,6 +99,8 @@ fn main() -> io::Result<()> {
             _ => return Err(io::Error::other("Only --full is supported in this mode")),
         };
         let csv = match mode.as_str() {
+            #[cfg(windows)]
+            "--matrix" | "--million" => matrix::run(full, mode == "--million")?,
             "--paths" => paths::run(full)?,
             #[cfg(feature = "profile-memory")]
             "--scale" => scale::run(if full { 1_000_000 } else { 100 })?,

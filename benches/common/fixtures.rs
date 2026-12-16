@@ -11,18 +11,33 @@ pub fn name(i: usize) -> String {
 pub struct Fixture {
     pub root: PathBuf,
     created: usize,
+    name_fn: fn(usize) -> String,
+    directory: fn(usize) -> bool,
 }
 
 impl Fixture {
     pub fn new(count: usize) -> io::Result<Self> {
+        Self::custom(count, name, |i| i.is_multiple_of(10))
+    }
+
+    pub fn custom(
+        count: usize,
+        name_fn: fn(usize) -> String,
+        directory: fn(usize) -> bool,
+    ) -> io::Result<Self> {
         let root =
             std::env::temp_dir().join(format!("irafiles-bench-{}-{count}", std::process::id()));
         // Exclusive creation avoids reusing an existing directory after an interrupted run.
         fs::create_dir(&root)?;
-        let mut fixture = Self { root, created: 0 };
+        let mut fixture = Self {
+            root,
+            created: 0,
+            name_fn,
+            directory,
+        };
         for i in 0..count {
-            let path = fixture.root.join(name(i));
-            if i.is_multiple_of(10) {
+            let path = fixture.root.join(name_fn(i));
+            if directory(i) {
                 fs::create_dir(path)?;
             } else {
                 let mut file = fs::File::create_new(path)?;
@@ -41,8 +56,8 @@ impl Fixture {
     pub fn clean(&mut self) -> io::Result<()> {
         while self.created > 0 {
             let i = self.created - 1;
-            let path = self.root.join(name(i));
-            if i.is_multiple_of(10) {
+            let path = self.root.join((self.name_fn)(i));
+            if (self.directory)(i) {
                 fs::remove_dir(path)?;
             } else {
                 fs::remove_file(path)?;

@@ -5,6 +5,100 @@ Medición del 16 de diciembre de 2026 con el motor de `158fcc5` y el
 Intel Core i5-12400F, SSD NVMe, volumen C con NTFS, Rust 1.94.1 y perfil
 optimizado de Cargo. Las pruebas tienen calentamiento. No medimos caché fría.
 
+## Integración del lector NT · 16 de diciembre de 2026
+
+Mediciones en modo release sobre `1400575` con los cambios locales de la
+integración. Se mantienen los CSV anteriores. No se vació la caché del
+sistema ni se reinició Windows. Crear datos locales y volver a abrirlos
+no permite garantizar caché fría.
+
+```powershell
+cargo bench --bench engine -- --matrix --full
+cargo bench --bench engine --features profile-memory -- --matrix --full
+cargo bench --bench engine -- --million --full
+cargo bench --bench engine -- --batches --full
+```
+
+Sin `--full`, la comprobación usa 100 entradas. `--matrix` compara los
+lectores forzados `std` y `nt` sobre el mismo directorio en ese orden.
+Mide 100, 1.000, 10.000 y 100.000 entradas con la distribución habitual.
+Además mide 10.000 archivos de nombre corto sin carpetas, 10.000 nombres
+con 169 caracteres adicionales y una carpeta con un 90 % de subdirectorios.
+Se verifica igualdad de rutas nativas, orden, tipo y tamaño antes de medir.
+En esta matriz `first` es básico y excluye el cierre. `sizes` solicita
+tamaños y `list` incluye la ordenación. Cada caso usa un calentamiento y
+31 muestras, sin alternar lectores. El orden puede favorecer al segundo.
+
+`--million --full` crea un millón de entradas. Una vez medidos los
+tiempos, invoca Cargo en modo offline para medir asignaciones en otro
+binario sobre los mismos datos, antes de limpiar la carpeta. El proceso
+principal es el único propietario de la limpieza. Los modos generan
+históricos locales con sufijos `-matrix` y `-million`.
+
+### Un millón de entradas
+
+[Tiempos y CPU](2026-12-16/million-timing.csv) y
+[asignaciones](2026-12-16/million-allocations.csv) del lector integrado
+antes de añadir la cancelación cooperativa. Mediana / p95 en ms.
+
+| Operación | Estándar | NT |
+|---|---:|---:|
+| Primera básica | 0,0399 / 0,0488 | 0,0437 / 0,0582 |
+| Recorrido con tamaños | 559,16 / 613,55 | 466,32 / 762,73 |
+| Listado ordenado | 832,11 / 2.853,73 | 811,52 / 1.356,50 |
+
+El listado consumió 27,73 y 23,84 s de CPU acumulada en las 31 muestras,
+respectivamente. Ambos lectores alcanzaron 133.220.274 bytes de pico en
+el listado. La primera entrada y el p95 del recorrido con tamaños empeoraron
+con NT. No extrapolar la mejora de 100.000 entradas a este tamaño.
+
+### Otras cargas
+
+La [matriz inicial](2026-12-16/matrix-before-cancel.csv) registró una
+pequeña regresión con 100 entradas (0,0944 a 0,0962 ms de mediana del
+listado). Ver también [las asignaciones](2026-12-16/matrix-allocations.csv)
+y la [comparación directa inicial](2026-12-16/windows-integrated.csv).
+Estas series preceden a la incorporación de `scan_until`.
+
+La [matriz final](2026-12-16/matrix-final.csv) incluye la cancelación
+cooperativa. Mediana / p95 del listado ordenado en ms. La pequeña
+regresión con 100 entradas reaparece. La primera entrada básica con
+10.000 también tardó más en esta serie (47,3 frente a 32,2 µs).
+
+| Perfil | Entradas | Estándar | NT |
+|---|---:|---:|---:|
+| Mixto | 100 | 0,160 / 0,194 | 0,168 / 0,189 |
+| Mixto | 1.000 | 0,750 / 1,192 | 0,480 / 0,643 |
+| Mixto | 10.000 | 7,150 / 9,695 | 5,130 / 6,710 |
+| Mixto | 100.000 | 62,450 / 78,273 | 42,821 / 47,167 |
+| Nombres cortos | 10.000 | 4,378 / 5,020 | 2,874 / 3,499 |
+| Nombres largos | 10.000 | 20,592 / 26,761 | 12,824 / 16,784 |
+| 90 % de carpetas | 10.000 | 5,904 / 7,060 | 4,425 / 6,745 |
+
+Con 100.000 entradas el listado consumió 2,078 s de CPU acumulada con
+el lector estándar y 1,406 s con NT. El pico adicional del listado fue
+14.690.050 bytes en ambos lectores en la serie de asignaciones. Los
+tiempos de la matriz y de la comparación por parejas se deben interpretar
+por separado, ya que el orden y las operaciones de referencia cambian.
+
+### Comparación de la API pública con Win32
+
+En la [serie final por parejas](2026-12-16/native-paired.csv) se rotan las
+variantes sobre el mismo directorio. Se usa el mismo algoritmo de ordenación
+en ambas columnas. Los resultados incluyen el cierre en la primera lectura
+con tamaños. Medianas y p95 en ms, 100.000 entradas.
+
+| Operación | IraFiles automático | Win32 | Variación mediana por pareja |
+|---|---:|---:|---:|
+| Primera entrada | 0,0303 / 0,0338 | 0,0351 / 0,0495 | −13,71 % |
+| Recorrido con tamaños | 26,242 / 29,322 | 37,444 / 46,742 | −30,00 % |
+| Listado ordenado | 43,278 / 54,795 | 53,284 / 72,143 | −20,13 % |
+
+Con 10.000 entradas la mediana del listado fue 4,258 ms para IraFiles
+y 5,411 ms para Win32. La variación por pareja se calcula antes de ordenar
+las muestras. No equivale al cociente de las medianas independientes.
+No se midió el Explorador ni Windows Search.
+
 ## Experimento NT por lotes
 
 ```powershell
@@ -35,10 +129,12 @@ Los CSV de este modo se guardan con el sufijo `-batches.csv`.
 ### Evolución de la prueba
 
 Se usaron directorios temporales estables por tamaño, con la mezcla de
-nombres y tipos indicada en el método general. Todas las series de lotes
+nombres y tipos indicada en el método general. Las primeras cuatro series
 se ejecutaron el 16 de diciembre sobre `86e555b` con cambios locales.
-Las variantes se añadieron según los resultados. Solo los dos últimos
-CSV comparten exactamente las mismas filas.
+Las variantes se añadieron según los resultados. La tercera y cuarta
+comparten las mismas filas. Tras la integración, `std` fuerza la ruta
+estándar, `ira` usa la API pública automática y `split32` mide el código
+de lotes directamente sobre datos sin puntos de reanálisis.
 
 1. La [primera serie](2026-12-16/batches-initial.csv) comparó 4, 16 y
    64 KiB y la transición de 4 a 64 KiB. Con 100.000 entradas, 16 KiB
