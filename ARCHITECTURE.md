@@ -1,0 +1,98 @@
+# Arquitectura de IraFiles
+
+IraFiles es una biblioteca de Rust para gestionar archivos en Windows. El
+primer objetivo es explorar directorios locales en NTFS con poca latencia
+y memoria acotada. La interfaz gráfica queda fuera del alcance actual.
+
+Consulta el [plan de desarrollo](ROADMAP.md) para ver el orden de trabajo y
+las [instrucciones del repositorio](AGENTS.md) para validar cambios.
+
+## Punto de partida
+
+En la revisión `edd819e`, [list](src/lib.rs) lee un nivel con
+`std::fs::read_dir`, consulta los metadatos de cada entrada y devuelve
+`io::Result<Vec<Entry>>`. Cada entrada contiene la ruta construida a partir
+de la carpeta recibida, el tipo y el tamaño en bytes si es un archivo regular.
+El orden es directorios, archivos, enlaces y otros, con desempate por ruta.
+El primer error interrumpe el listado.
+
+La [consola](src/main.rs) imprime el resultado completo. El
+[benchmark](examples/bench.rs) mide esa misma operación sin imprimir las
+entradas. Hoy el consumidor espera a que termine la ordenación para recibir
+el primer elemento.
+
+## Diseño del escáner V1
+
+Mantendremos una biblioteca modular en un único paquete de Cargo. Los nombres
+del diagrama representan responsabilidades previstas. Cada módulo se creará
+cuando tenga una implementación y pruebas.
+
+```text
+Consumidor de la biblioteca
+  ├─ list(carpeta) → recoge, construye rutas y ordena
+  └─ scan(carpeta, detalle) → entrega entradas bajo demanda
+          ↑
+     Enumerador de directorios
+          ├─ std::fs (referencia)
+          └─ platform/windows (candidato a evaluar)
+```
+
+La intención es que `list` consuma `scan` y conserve su contrato público.
+La primera implementación de `scan` será un iterador síncrono de un nivel.
+Permite procesar las primeras entradas sin crear un vector del directorio
+completo. El consumidor decide cuándo pedir más datos y puede agruparlos
+en lotes. La ordenación global seguirá requiriendo reunir las entradas.
+
+| Decisión | Comportamiento previsto |
+|---|---|
+| Orden | El recorrido progresivo respeta el orden recibido del sistema. Solo el listado completo garantiza ordenación. |
+| Detalle | El modo básico pide nombre y tipo. El modo con tamaños añade bytes para archivos regulares. Un archivo vacío tiene tamaño cero. |
+| Filtros | Aplicar los predicados de nombre y tipo antes de pedir datos opcionales cuando sea posible. |
+| Errores | Devolver el error de apertura al crear el iterador. Exponer los errores posteriores al consumidor, con la ruta si se conoce. |
+| Cancelación | Al soltar el iterador se liberan los recursos y cesan las nuevas solicitudes. Una lectura bloqueada puede tardar en volver. |
+| Cambios concurrentes | El recorrido refleja lo observado durante la lectura. No garantiza una instantánea coherente si cambia la carpeta. |
+
+Una carpeta vacía produce un recorrido válido sin elementos. Un fallo de
+acceso debe poder distinguirse de ese resultado. Si se añade recursión,
+se omitirán por defecto los descensos por enlaces y puntos de reanálisis.
+
+## Modelo de memoria
+
+Para recorrer una carpeta, conservar la raíz una vez y entregar nombres
+nativos mediante `OsString`. Construir un `PathBuf` completo solo cuando el
+consumidor lo necesite. Evitar conversiones de texto con pérdida fuera de
+la salida de consola.
+
+Para el futuro índice, comparar rutas completas con registros que guarden
+un identificador de padre y una referencia a un bloque de nombres. Separar
+la identidad del archivo de sus nombres para representar enlaces duros.
+Antes de elegir una representación, medir el coste de reconstruir rutas,
+renombrar un directorio y liberar registros.
+
+El presupuesto por entrada incluirá registros, nombres, capacidad reservada
+y estructuras auxiliares. Registrar por separado el pico de memoria durante
+la construcción y el consumo estable del índice. El tamaño de una estructura
+Rust por sí solo deja fuera las asignaciones en el montón.
+
+## Límites entre componentes futuros
+
+| Componente | Responsabilidad |
+|---|---|
+| Plataforma | Aislar llamadas de Windows y recursos nativos. Mantener el recorrido estándar utilizable sin elevación. |
+| Índice y almacenamiento | Construir una vista reconstruible por volumen. Versionar el formato si se persiste. |
+| Búsqueda | Consultar el índice y entregar resultados progresivos. Indicar si la cobertura es parcial. |
+| Monitorización y caché | Invalidar entradas modificadas. Si se pierden eventos, marcar la zona afectada y volver a recorrerla. |
+| Operaciones | Validar el estado actual en disco antes de escribir. Informar de conflictos, cancelación y resultados parciales. |
+
+La navegación directa seguirá disponible mientras se construye el índice.
+Evaluaremos la enumeración nativa para directorios, la MFT para indexación
+masiva y el USN Journal para cambios incrementales por separado. Su adopción
+dependerá de la cobertura, los permisos y las mediciones de cada caso.
+
+## Criterio para optimizar
+
+Primero comprobar que ambas implementaciones entregan los mismos datos
+para el mismo contrato. Después comparar mediana, p95 y memoria con las
+[cargas previstas](ROADMAP.md#03-benchmarks-reproducibles). Una lectura
+parcial sin ordenar y un listado completo son métricas distintas. Documentar
+qué mejora, qué empeora y en qué entorno antes de cambiar la opción predeterminada.
