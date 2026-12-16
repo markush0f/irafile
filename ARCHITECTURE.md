@@ -32,8 +32,8 @@ Consumidor de la biblioteca
   └─ scan(root, detail) → entrega entradas bajo demanda
           ↑
      Enumerador de directorios
-          ├─ std::fs (referencia)
-          └─ platform/windows (candidato a evaluar)
+          ├─ std::fs (lector compatible)
+          └─ scan/nt.rs (predeterminado en Windows)
 ```
 
 `list` consume `scan` con `Detail::Sizes`, conserva el primer error de E/S
@@ -149,15 +149,30 @@ Evaluaremos la enumeración nativa para directorios, la MFT para indexación
 masiva y el USN Journal para cambios incrementales por separado. Su adopción
 dependerá de la cobertura, los permisos y las mediciones de cada caso.
 
-## Experimento de enumeración NT
+## Enumeración NT en Windows
 
-El banco de Windows usa funciones adicionales de `windows-sys` solo en
-desarrollo para leer lotes de registros `FILE_DIRECTORY_INFORMATION`.
-Un archivo de directorio síncrono delimita la vida del recorrido.
-Se validan tamaño, alineación y desplazamientos antes de leer los nombres
-UTF-16. Los datos de prueba excluyen puntos de reanálisis. El experimento
-rechaza esos registros y no sustituye al iterador público, que admite
-enlaces, filtrado y errores parciales.
+`scan`, `scan_filtered` y `list` conservan sus firmas y usan `Backend::Auto`.
+Las variantes `scan_with`, `scan_filtered_with` y `list_with` permiten
+forzar `Standard` o, en Windows, `Native`. En modo automático, si no se
+puede abrir el directorio o completar la consulta inicial por NT, se
+intenta el lector estándar. Nunca se reinicia una enumeración parcial.
+El índice recursivo sigue usando `std::fs` para sus metadatos de modificación.
+`scan_until` admite un filtro y una función de cancelación. Antes de cada
+entrada, incluso las descartadas, comprueba la cancelación. Al activarse
+libera el lector, entrega `Interrupted` una vez y termina. Una llamada al
+sistema ya en curso puede tardar en completarse.
+
+El módulo [NT](src/scan/nt.rs) usa los enlaces WDK de `windows-sys`.
+Abre un identificador síncrono, lee 4 KiB al abrir y amplía a 32 KiB al
+pedir el siguiente lote. Al soltar el iterador se liberan el archivo y el
+búfer. No hay lectura en segundo plano. Los registros ya incluyen tamaños.
+Se validan los límites, longitudes y desplazamientos antes de convertir
+UTF-16 a nombres nativos. Se omiten los componentes punto y punto doble.
+Una lectura de lote fallida entrega un error y termina el recorrido.
+
+Como el registro no incluye la etiqueta de reanálisis, se consulta
+`symlink_metadata` solo para esas entradas. Un error conserva la ruta
+y permite continuar con las demás. No se sigue el destino del enlace.
 
 ## Criterio para optimizar
 

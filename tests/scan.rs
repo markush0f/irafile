@@ -13,9 +13,18 @@ fn dangling_link_is_not_followed() -> io::Result<()> {
     use std::os::windows::fs::symlink_file as symlink;
     let dir = TestDir::new()?;
     symlink(dir.0.join("missing"), dir.0.join("link"))?;
-    let item = scan(&dir.0, Detail::Sizes)?.next().unwrap()?;
-    assert_eq!(item.kind, Kind::Symlink);
-    assert_eq!(item.bytes, None);
+    for backend in [
+        irafiles::Backend::Standard,
+        irafiles::Backend::Auto,
+        #[cfg(windows)]
+        irafiles::Backend::Native,
+    ] {
+        let item = irafiles::scan_with(&dir.0, Detail::Sizes, backend)?
+            .next()
+            .unwrap()?;
+        assert_eq!(item.kind, Kind::Symlink);
+        assert_eq!(item.bytes, None);
+    }
     Ok(())
 }
 

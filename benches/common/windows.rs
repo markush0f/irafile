@@ -248,6 +248,7 @@ mod nt;
 #[derive(Clone, Copy)]
 enum Backend {
     Standard,
+    Production,
     Win32,
     Batch(usize, usize),
 }
@@ -257,8 +258,13 @@ impl Backend {
         match self {
             Self::Win32 => native(root, "*", 0, visit),
             Self::Batch(first, rest) => nt::walk(root, first, rest, visit),
-            Self::Standard => {
-                for e in scan(root, Detail::Sizes)? {
+            Self::Standard | Self::Production => {
+                let backend = if matches!(self, Self::Production) {
+                    irafiles::Backend::Auto
+                } else {
+                    irafiles::Backend::Standard
+                };
+                for e in irafiles::scan_with(root, Detail::Sizes, backend)? {
                     let e = e?;
                     if !visit((e.name, e.kind, e.bytes)) {
                         break;
@@ -272,8 +278,11 @@ impl Backend {
 
 // Use the same grouping and path strategy for Win32 and the NT experiment.
 fn batch_listing(backend: Backend, root: &Path) -> io::Result<Vec<Entry>> {
-    if matches!(backend, Backend::Standard) {
+    if matches!(backend, Backend::Production) {
         return list(root);
+    }
+    if matches!(backend, Backend::Standard) {
+        return irafiles::list_with(root, irafiles::Backend::Standard);
     }
     let mut entries = Vec::new();
     let mut directories = Vec::new();
@@ -347,8 +356,8 @@ fn series<T, const N: usize>(
 
 pub fn batches(full: bool) -> io::Result<String> {
     use Backend::*;
-    const MODES: [(&str, Backend); 10] = [
-        ("ira", Standard),
+    const MODES: [(&str, Backend); 11] = [
+        ("std", Standard),
         ("win", Win32),
         ("nt4", Batch(4096, 4096)),
         ("nt16", Batch(16384, 16384)),
@@ -358,6 +367,7 @@ pub fn batches(full: bool) -> io::Result<String> {
         ("nt32", Batch(32768, 32768)),
         ("fast", Batch(4096, 16384)),
         ("split32", Batch(4096, 32768)),
+        ("ira", Production),
     ];
     let mut csv = String::from("case,n,median_ns,p95_ns,vs_win_pct\n");
     let sizes: &[usize] = if full { &[10_000, 100_000] } else { &[100] };
@@ -399,7 +409,9 @@ pub fn batches(full: bool) -> io::Result<String> {
                 |&count| assert_eq!(count, n.min(limit)),
             )?;
         }
-        let listings = [MODES[0], MODES[1], MODES[3], MODES[7], MODES[8], MODES[9]];
+        let listings = [
+            MODES[0], MODES[1], MODES[3], MODES[7], MODES[8], MODES[9], MODES[10],
+        ];
         let reference = list(root)?;
         for (_, backend) in listings {
             let result = batch_listing(backend, root)?;

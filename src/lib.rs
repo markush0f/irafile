@@ -6,7 +6,10 @@ pub mod operations;
 mod test_support;
 pub use index::{Hit, Index, Monitor, Query};
 mod scan;
-pub use scan::{Detail, ScanEntry, ScanError, scan, scan_filtered};
+pub use scan::{
+    Backend, Detail, ScanEntry, ScanError, scan, scan_filtered, scan_filtered_with, scan_until,
+    scan_with,
+};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -33,10 +36,15 @@ pub struct Entry {
 /// Lists one directory level without following links in its entries.
 /// Returns the first read error without exposing a partial listing.
 pub fn list(path: impl AsRef<Path>) -> io::Result<Vec<Entry>> {
+    list_with(path, Backend::Auto)
+}
+
+/// Build a sorted listing using the specified reader.
+pub fn list_with(path: impl AsRef<Path>, backend: Backend) -> io::Result<Vec<Entry>> {
     let root = path.as_ref();
     let mut entries = Vec::new();
     let mut directories = Vec::new();
-    for item in scan(root, Detail::Sizes)? {
+    for item in scan_with(root, Detail::Sizes, backend)? {
         let item = item?;
         let group = if item.kind == Kind::Directory {
             &mut directories

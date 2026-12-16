@@ -125,6 +125,16 @@ fn junction_to_parent_is_a_leaf() -> io::Result<()> {
     assert!(Index::build(&link).is_err());
     assert!(irafiles::operations::delete(&link).is_err());
     assert!(link.exists());
+    for backend in [
+        irafiles::Backend::Standard,
+        irafiles::Backend::Native,
+        irafiles::Backend::Auto,
+    ] {
+        let entries = irafiles::list_with(&dir.0, backend)?;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].kind, Kind::Symlink);
+        assert_eq!(entries[0].bytes, None);
+    }
     fs::remove_dir(link)?;
     Ok(())
 }
