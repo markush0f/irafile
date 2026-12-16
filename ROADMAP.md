@@ -50,7 +50,8 @@ revisión `158fcc5`. El escenario de caché fría queda sin medir.
   tiempos y asignaciones al construir las rutas después de ordenar.
 - [x] Probar filtros, lotes, carpetas vacías, rutas inexistentes, errores
   simulados de acceso y cambios durante la lectura.
-- [ ] Verificar acceso denegado real, enlaces y liberación de recursos en Windows.
+- [x] Verificar acceso denegado real, uniones NTFS y liberación de recursos en Windows.
+- [ ] Verificar enlaces simbólicos en un entorno que permita crearlos.
 - [ ] Comparar con `FindFirstFileExW` y valorar `NtQueryDirectoryFile` solo
   si el perfil muestra que la enumeración sigue limitando el rendimiento.
 
@@ -58,7 +59,13 @@ revisión `158fcc5`. El escenario de caché fría queda sin medir.
 recursos al cancelar y funcionamiento sin elevación. Publicar en el repositorio
 las mediciones antes y después, incluidas las regresiones.
 
-## Fases posteriores
+## Estado de las fases posteriores
+
+Las fases 2 a 4 cuentan con índice volátil por raíz o volumen, consulta
+progresiva y reconciliación por sondeo. Se probaron árboles conocidos,
+enlaces duros, ciclos por unión NTFS, permisos y recuperación tras pérdida
+de eventos. MFT y USN quedan como alternativas sin medición directa.
+El motor no necesita leer el volumen en bruto.
 
 | Fase | Entrega | Cómo comprobarla |
 |---|---|---|

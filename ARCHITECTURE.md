@@ -86,7 +86,30 @@ y estructuras auxiliares. Registrar por separado el pico de memoria durante
 la construcción y el consumo estable del índice. El tamaño de una estructura
 Rust por sí solo deja fuera las asignaciones en el montón.
 
-## Límites entre componentes futuros
+## Índice, consultas y monitorización
+
+`Index::build` recorre una raíz absoluta o de volumen de forma iterativa.
+Rechaza la raíz si es un enlace y trata los puntos de reanálisis como hojas.
+Cada nombre, incluidos los enlaces duros, conserva su padre por posición,
+tipo, tamaño y modificación. El índice es volátil y se reconstruye desde
+disco. No se carga ningún archivo de índice persistente. El modo estricto
+falla ante errores. `Index::accessible` conserva los fallos al abrir
+subárboles en `skipped()`. No hay garantía de instantánea ni aislamiento
+frente a sustituciones concurrentes de directorios.
+
+`Index::search` entrega resultados progresivos. El nombre exacto usa
+búsqueda binaria. Los demás filtros se combinan con AND, respetan
+mayúsculas y admiten límites inclusivos de tamaño y modificación.
+`cargo run --release -- --find src index.rs` reconstruye el índice y busca
+el nombre exacto. Los resultados parciales producen una salida de error.
+
+`Monitor::poll` compara instantáneas completas y reemplaza la anterior.
+El consumidor decide la frecuencia. Un fallo o `invalidate()` oculta la
+vista hasta reconstruirla. El sondeo puede perder cambios transitorios
+o de contenido sin variación de metadatos. Requiere dos vistas durante
+la actualización y evita depender de permisos de lectura del diario.
+
+## Límites entre componentes
 
 | Componente | Responsabilidad |
 |---|---|

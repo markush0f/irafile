@@ -1,3 +1,5 @@
+mod index;
+pub use index::{Hit, Index, Monitor, Query};
 mod scan;
 pub use scan::{Detail, ScanEntry, ScanError, scan, scan_filtered};
 use std::{
