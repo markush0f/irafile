@@ -120,7 +120,10 @@ de flujos alternativos. No hay escrituras desde la interfaz de consola.
   temporal exclusivo junto al destino. Sincroniza, relee y compara bytes
   antes de publicar. No conserva ACL, fechas ni flujos alternativos.
   La cancelación cooperativa y los fallos limpian el temporal. Un cierre
-  abrupto puede dejar un archivo `.irafiles-*.tmp` que requiere inspección.
+  abrupto del proceso puede dejar un archivo `.irafiles-*.tmp` que requiere
+  inspección. Si el callback de cancelación provoca un pánico con
+  desenrollado de pila, el guardián intenta limpiar solo su identificador.
+  Se excluye el propio nombre de destino al elegir el temporal.
 - `move_entry` y `rename` operan en el mismo volumen. Para poder recuperar
   una entrada, moverla a una carpeta propia y restaurarla con otro movimiento.
 - `delete` es permanente para archivos y carpetas vacías. Nunca es recursivo.

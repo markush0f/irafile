@@ -136,16 +136,20 @@ pub fn delete(path: &Path) -> io::Result<()> {
     dispose(&open(path, true)?)
 }
 
-struct Pending(File, bool);
+struct Pending {
+    file: File,
+    cleanup: bool,
+}
 impl Drop for Pending {
     fn drop(&mut self) {
-        if self.1 {
-            let _ = dispose(&self.0);
+        if self.cleanup {
+            let _ = dispose(&self.file);
         }
     }
 }
 
-fn stage(parent: &Path) -> io::Result<(Pending, PathBuf)> {
+fn stage(target: &Path) -> io::Result<(Pending, PathBuf)> {
+    let parent = target.parent().ok_or(io::ErrorKind::InvalidInput)?;
     static NEXT: AtomicU64 = AtomicU64::new(0);
     for _ in 0..128 {
         let path = parent.join(format!(
@@ -153,6 +157,10 @@ fn stage(parent: &Path) -> io::Result<(Pending, PathBuf)> {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+        // A caller can request a destination matching the staging pattern.
+        if path.as_os_str().eq_ignore_ascii_case(target.as_os_str()) {
+            continue;
+        }
         match OpenOptions::new()
             .read(true)
             .write(true)
@@ -161,7 +169,15 @@ fn stage(parent: &Path) -> io::Result<(Pending, PathBuf)> {
             .share_mode(0)
             .open(&path)
         {
-            Ok(file) => return Ok((Pending(file, true), path)),
+            Ok(file) => {
+                return Ok((
+                    Pending {
+                        file,
+                        cleanup: true,
+                    },
+                    path,
+                ));
+            }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }
@@ -187,7 +203,7 @@ pub fn copy_verified(
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     let len = meta.len();
-    let (mut pending, temp) = stage(target.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let (mut pending, temp) = stage(&target)?;
     let result = (|| {
         let mut left = vec![0; 256 * 1024];
         let mut right = vec![0; left.len()];
@@ -200,13 +216,13 @@ pub fn copy_verified(
             if n == 0 {
                 break;
             }
-            pending.0.write_all(&left[..n])?;
+            pending.file.write_all(&left[..n])?;
             copied += n as u64;
         }
-        pending.0.sync_all()?;
+        pending.file.sync_all()?;
         input.rewind()?;
-        pending.0.rewind()?;
-        if copied != len || pending.0.metadata()?.len() != len {
+        pending.file.rewind()?;
+        if copied != len || pending.file.metadata()?.len() != len {
             return Err(io::ErrorKind::InvalidData.into());
         }
         loop {
@@ -217,18 +233,18 @@ pub fn copy_verified(
             if n == 0 {
                 break;
             }
-            pending.0.read_exact(&mut right[..n])?;
+            pending.file.read_exact(&mut right[..n])?;
             if left[..n] != right[..n] {
                 return Err(io::ErrorKind::InvalidData.into());
             }
         }
-        publish(&pending.0, &target)?;
+        publish(&pending.file, &target)?;
         Ok(copied)
     })();
     // Disarm cleanup after publication. On unwind Pending still owns the staging handle.
-    pending.1 = false;
+    pending.cleanup = false;
     if let Err(error) = &result
-        && let Err(cleanup) = dispose(&pending.0)
+        && let Err(cleanup) = dispose(&pending.file)
     {
         return Err(io::Error::other(format!(
             "{error}; cleanup failed for {}: {cleanup}",

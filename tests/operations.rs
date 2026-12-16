@@ -5,6 +5,35 @@ use irafiles::operations::*;
 use std::{ffi::OsStr, fs, io};
 
 #[test]
+fn panic_during_verification_cleans_only_owned_staging_file() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let src = dir.0.join("source");
+    let dst = dir
+        .0
+        .join(format!(".irafiles-{}-0.tmp", std::process::id()));
+    let sentinel = dir.0.join(".irafiles-other.tmp");
+    fs::write(&sentinel, b"keep")?;
+    fs::write(&src, b"content")?;
+    let mut at_end = 0;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        copy_verified(&src, &dst, |done, total| {
+            assert!(!dst.exists());
+            if done == total {
+                at_end += 1;
+                assert!(at_end < 2, "Simulated interruption during verification");
+            }
+            false
+        })
+    }));
+    assert!(result.is_err());
+    assert_eq!(at_end, 2);
+    assert_eq!(fs::read(&sentinel)?, b"keep");
+    assert_eq!(fs::read(&src)?, b"content");
+    assert_eq!(fs::read_dir(&dir.0)?.count(), 2);
+    Ok(())
+}
+
+#[test]
 fn copy_cancel_verify_and_conflict() -> io::Result<()> {
     let dir = TestDir::new()?;
     let src = dir.0.join("original");
