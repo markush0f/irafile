@@ -1,4 +1,6 @@
 mod index;
+#[cfg(windows)]
+pub mod operations;
 pub use index::{Hit, Index, Monitor, Query};
 mod scan;
 pub use scan::{Detail, ScanEntry, ScanError, scan, scan_filtered};

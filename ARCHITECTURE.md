@@ -109,6 +109,23 @@ vista hasta reconstruirla. El sondeo puede perder cambios transitorios
 o de contenido sin variación de metadatos. Requiere dos vistas durante
 la actualización y evita depender de permisos de lectura del diario.
 
+## Operaciones de Windows
+
+La biblioteca expone `operations` en Windows. Usa `windows-sys` para operar
+por identificador, sin sustituir el destino. Requiere directorios padre
+de confianza y estables. Rechaza puntos de reanálisis finales y nombres
+de flujos alternativos. No hay escrituras desde la interfaz de consola.
+
+- `copy_verified` copia el flujo principal de un archivo regular a un
+  temporal exclusivo junto al destino. Sincroniza, relee y compara bytes
+  antes de publicar. No conserva ACL, fechas ni flujos alternativos.
+  La cancelación cooperativa y los fallos limpian el temporal. Un cierre
+  abrupto puede dejar un archivo `.irafiles-*.tmp` que requiere inspección.
+- `move_entry` y `rename` operan en el mismo volumen. Para poder recuperar
+  una entrada, moverla a una carpeta propia y restaurarla con otro movimiento.
+- `delete` es permanente para archivos y carpetas vacías. Nunca es recursivo.
+  Se debe invalidar el monitor tras una modificación.
+
 ## Límites entre componentes
 
 | Componente | Responsabilidad |

@@ -67,6 +67,12 @@ enlaces duros, ciclos por unión NTFS, permisos y recuperación tras pérdida
 de eventos. MFT y USN quedan como alternativas sin medición directa.
 El motor no necesita leer el volumen en bruto.
 
+La fase 5 implementa copias verificadas del flujo principal, movimientos
+en un volumen, cambio de nombre y eliminación sin recursión. Se comprobaron
+cancelación, conflictos durante la copia y restauración por movimiento.
+Quedan fuera la recuperación automática tras un cierre abrupto y la copia
+de árboles y atributos de seguridad.
+
 | Fase | Entrega | Cómo comprobarla |
 |---|---|---|
 | 2.0 | Índice por volumen y evaluación de MFT | Comparar cobertura con un árbol conocido, probar enlaces duros y reconstruir un índice dañado. |

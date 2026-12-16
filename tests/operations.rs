@@ -1,0 +1,85 @@
+#![cfg(windows)]
+mod common;
+use common::TestDir;
+use irafiles::operations::*;
+use std::{ffi::OsStr, fs, io};
+
+#[test]
+fn copy_cancel_verify_and_conflict() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let src = dir.0.join("original");
+    let dst = dir.0.join("copy");
+    let data = vec![43; 600001];
+    fs::write(&src, &data)?;
+    for cancel_at in [0, 1, 600001] {
+        assert_eq!(
+            copy_verified(&src, &dst, |done, _| done >= cancel_at)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Interrupted
+        );
+        assert_eq!(fs::read_dir(&dir.0)?.count(), 1);
+    }
+    assert_eq!(copy_verified(&src, &dst, |_, _| false)?, data.len() as u64);
+    assert_eq!(fs::read(&dst)?, data);
+    assert_eq!(
+        copy_verified(&src, &dst, |_, _| false).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    delete(&dst)?;
+    fs::write(&src, [])?;
+    assert_eq!(copy_verified(&src, &dst, |_, _| false)?, 0);
+    Ok(())
+}
+
+#[test]
+fn destination_created_mid_copy_is_preserved() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let src = dir.0.join("original");
+    let dst = dir.0.join("new");
+    fs::write(&src, b"content")?;
+    let mut created = false;
+    assert!(
+        copy_verified(&src, &dst, |done, _| {
+            if done > 0 && !created {
+                fs::write(&dst, b"other").unwrap();
+                created = true;
+            }
+            false
+        })
+        .is_err()
+    );
+    assert_eq!(fs::read(&dst)?, b"other");
+    assert_eq!(fs::read(&src)?, b"content");
+    assert_eq!(fs::read_dir(&dir.0)?.count(), 2);
+    Ok(())
+}
+
+#[test]
+fn rename_move_recover_and_delete_without_replacement() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let src = dir.0.join("old");
+    let dst = dir.0.join("new");
+    let folder = dir.0.join("recovery");
+    let saved = folder.join("saved");
+    fs::create_dir(&folder)?;
+    fs::write(&src, b"unique")?;
+    assert!(delete(&src.join(".")).is_err());
+    for bad in ["..", "../other", "data:stream", "a/b", "a.", ""] {
+        assert!(rename(&src, OsStr::new(bad)).is_err());
+    }
+    rename(&src, OsStr::new("new"))?;
+    assert!(!src.exists());
+    fs::write(&src, b"other")?;
+    assert!(move_entry(&dst, &src).is_err());
+    assert_eq!(fs::read(&src)?, b"other");
+    move_entry(&dst, &saved)?;
+    assert!(delete(&folder).is_err());
+    move_entry(&saved, &dst)?;
+    assert_eq!(fs::read(&dst)?, b"unique");
+    delete(&folder)?;
+    delete(&dst)?;
+    assert!(!dst.exists());
+    assert!(delete(&dst).is_err());
+    Ok(())
+}

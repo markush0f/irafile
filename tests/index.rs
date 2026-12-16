@@ -123,6 +123,8 @@ fn junction_to_parent_is_a_leaf() -> io::Result<()> {
         Kind::Symlink
     );
     assert!(Index::build(&link).is_err());
+    assert!(irafiles::operations::delete(&link).is_err());
+    assert!(link.exists());
     fs::remove_dir(link)?;
     Ok(())
 }
