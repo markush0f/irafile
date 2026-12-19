@@ -25,8 +25,10 @@ Las rutas UNC usan la cola remota. Una unidad mapeada puede usar la local.
 GPUI reutiliza la composición del lateral y la cabecera mediante dos vistas
 en caché. Los cambios de navegación, edición y configuración invalidan las
 vistas afectadas. Seleccionar filas o abrir la vista previa conserva ambas.
-La cabecera mide 149 px y el lateral 192 px. Al cambiar las dimensiones
-internas hay que mantener sincronizados esos límites. Los indicadores
+La cabecera suma 40 px de pestañas y 48 px de navegación. La caché y el
+indicador de carga comparten esa altura. El lateral mide 192 px. La línea
+inferior de la pestaña activa y el contorno completo de las filas y celdas
+seleccionadas se superponen sin alterar sus dimensiones. Los indicadores
 de espera y arrastre aprovechan los fotogramas de las operaciones activas.
 La selección y el desplazamiento no inician animaciones por fila.
 

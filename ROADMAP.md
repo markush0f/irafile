@@ -126,6 +126,8 @@ mantienen separadas de la interfaz gráfica.
 La [aplicación GPUI](ui/README.md) integra la selección múltiple, pestañas
 y doble panel, arrastre, filtros e índice recursivo bajo demanda, vistas
 virtualizadas, miniaturas, vista previa, vigilancia, paleta y sesión local.
+La cabecera negra de dos filas agrupa navegación y filtro. Las acciones
+secundarias siguen disponibles en Ctrl + K, también en doble panel.
 Incluye creación, renombrado por lotes con historial, ZIP, comandos del
 Shell y copia verificada entre paneles.
 

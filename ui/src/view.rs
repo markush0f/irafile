@@ -12,10 +12,9 @@ struct Badge(String);
 impl Render for Badge {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .bg(rgb(ACTIVE))
+            .bg(rgb(SURFACE))
             .text_color(rgb(INK))
             .p_2()
-            .rounded_md()
             .child(self.0.clone())
     }
 }
@@ -37,14 +36,16 @@ fn destination<T: InteractiveElement>(el: T, path: PathBuf, cx: &mut Context<Exp
     }))
 }
 
-const CANVAS: u32 = 0x111521;
-const RAIL: u32 = 0x0c101b;
-const SURFACE: u32 = 0x1b2132;
-const LINE: u32 = 0x2b3349;
-const ACCENT: u32 = 0xb6acff;
-const ACTIVE: u32 = 0x2e3153;
-const INK: u32 = 0xf1f3fc;
-const MUTED: u32 = 0xa4aec6;
+const CANVAS: u32 = 0x000000;
+const SURFACE: u32 = 0x0c0c0c;
+const INK: u32 = 0xe5e5e5;
+const MUTED: u32 = 0x929292;
+const WHITE: u32 = 0xffffff;
+const VIOLET: u32 = 0xb6acff;
+const TAB_HEIGHT: f32 = 40.;
+const TOOLBAR_HEIGHT: f32 = 48.;
+const HEADER_HEIGHT: f32 = TAB_HEIGHT + TOOLBAR_HEIGHT;
+
 const FOLDER: &str = "\u{e8b7}";
 const GOLD: u32 = 0xffbd58;
 
@@ -81,27 +82,32 @@ fn enter(view: Div, id: impl Into<ElementId>, enabled: bool) -> AnyElement {
     .into_any_element()
 }
 
-// Cut the rail color out of a small square to join the tab to the toolbar.
-fn tab_corner(left: bool) -> Div {
+// Overlay selection marks so rows and tabs keep their dimensions.
+fn selection_outline() -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .border_1()
+        .border_color(rgb(WHITE))
+}
+
+fn side_mark() -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .top(px(6.))
+        .bottom(px(6.))
+        .w(px(1.))
+        .bg(rgb(WHITE))
+}
+fn underline() -> Div {
     div()
         .absolute()
         .bottom_0()
-        .size(px(10.))
-        .overflow_hidden()
-        .bg(rgb(SURFACE))
-        .when(left, |s| s.left(px(-10.)))
-        .when(!left, |s| s.right(px(-10.)))
-        .child(
-            div()
-                .absolute()
-                .bottom_0()
-                .size(px(20.))
-                .when(left, |s| s.right_0())
-                .when(!left, |s| s.left_0())
-                .bg(rgb(RAIL))
-                .when(left, |s| s.rounded_br(px(10.)))
-                .when(!left, |s| s.rounded_bl(px(10.))),
-        )
+        .left_0()
+        .right_0()
+        .h(px(1.))
+        .bg(rgb(WHITE))
 }
 
 fn row() -> Div {
@@ -112,6 +118,7 @@ fn icon(glyph: &'static str, color: u32, size: f32) -> Div {
     if glyph == FOLDER {
         let gold = color == GOLD;
         return div()
+            .opacity(0.8)
             .relative()
             .size(px(size))
             .flex_shrink_0()
@@ -148,6 +155,7 @@ fn icon(glyph: &'static str, color: u32, size: f32) -> Div {
             );
     }
     div()
+        .opacity(0.8)
         .font_family("Segoe MDL2 Assets")
         .text_size(px(size))
         .text_color(rgb(color))
@@ -157,7 +165,7 @@ fn icon(glyph: &'static str, color: u32, size: f32) -> Div {
 fn button(id: impl Into<ElementId>, action: Action, cx: &mut Context<Explorer>) -> Stateful<Div> {
     row()
         .id(id)
-        .rounded_md()
+        .hover(|s| s.text_color(rgb(WHITE)))
         .justify_center()
         .active(|s| s.opacity(0.72))
         .on_click(cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)))
@@ -196,7 +204,7 @@ impl Explorer {
             .children(places.iter().enumerate().map(|(i, place)| {
                 let active = self.tab().root == place.path;
                 let tint = match place.glyph {
-                    "\u{e80f}" => ACCENT,
+                    "\u{e80f}" => VIOLET,
                     "\u{e7f4}" => 0x77bdff,
                     "\u{e896}" => 0x51dab6,
                     "\u{e8a5}" => 0x8cafff,
@@ -211,14 +219,15 @@ impl Explorer {
                     .gap(px(12.))
                     .px(px(13.))
                     .h(px(36.))
-                    .when(active, |s| s.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
+                    .when(active, |s| {
+                        s.font_weight(FontWeight::SEMIBOLD)
+                            .child(selection_outline())
+                    })
                     .child(
                         row()
                             .justify_center()
                             .size(px(26.))
-                            .rounded(px(8.))
                             .flex_shrink_0()
-                            .bg(rgba((tint << 8) | 0x1b))
                             .child(icon(place.glyph, tint, 15.)),
                     )
                     .child(div().truncate().child(place.title.clone()))
@@ -230,9 +239,6 @@ impl Explorer {
             .w(px(192.))
             .h_full()
             .flex_shrink_0()
-            .bg(wash(165., 0x191b30, RAIL))
-            .border_r_1()
-            .border_color(rgb(LINE))
             .flex()
             .flex_col()
             .child(
@@ -255,9 +261,8 @@ impl Explorer {
                             .h(px(31.))
                             .w_full()
                             .gap(px(7.))
-                            .bg(rgb(0x26263f))
                             .child(icon("\u{e734}", GOLD, 13.))
-                            .text_color(rgb(0xd0caff))
+                            .text_color(rgb(MUTED))
                             .child(
                                 if self.favorites.iter().any(|p| p.path == self.tab().root) {
                                     "Remove favorite"
@@ -272,8 +277,6 @@ impl Explorer {
             .child(
                 row()
                     .mx(px(16.))
-                    .border_t_1()
-                    .border_color(rgb(LINE))
                     .h(px(53.))
                     .gap(px(10.))
                     .child(icon("\u{e765}", MUTED, 15.))
@@ -288,10 +291,8 @@ impl Explorer {
 
     fn tabs(&self, cx: &mut Context<Self>) -> Div {
         row()
-            .h(px(46.))
-            .pt(px(8.))
+            .h(px(TAB_HEIGHT))
             .flex_shrink_0()
-            .bg(rgb(RAIL))
             .pl(px(4.))
             .pr(px(12.))
             .gap(px(10.))
@@ -307,26 +308,11 @@ impl Explorer {
                         row()
                             .w(px(178.))
                             .relative()
-                            .h(px(38.))
+                            .h_full()
                             .flex_shrink_0()
                             .px(px(4.))
-                            .rounded_t(px(10.))
-                            .text_color(rgb(if active { INK } else { MUTED }))
                             .when(active, |s| {
-                                s.bg(wash(180., 0x2d304b, SURFACE))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(
-                                        div()
-                                            .absolute()
-                                            .top_0()
-                                            .left(px(14.))
-                                            .right(px(14.))
-                                            .h(px(2.))
-                                            .rounded_full()
-                                            .bg(wash(90., 0x9586ff, 0x68dcd6)),
-                                    )
-                                    .child(tab_corner(true))
-                                    .child(tab_corner(false))
+                                s.font_weight(FontWeight::SEMIBOLD).child(underline())
                             })
                             .child(
                                 destination(
@@ -352,15 +338,7 @@ impl Explorer {
                                 .pl(px(8.))
                                 .justify_start()
                                 .gap(px(10.))
-                                .child({
-                                    let folder =
-                                        icon(FOLDER, if active { GOLD } else { MUTED }, 14.);
-                                    enter(
-                                        folder,
-                                        ("tab-icon", i),
-                                        active && self.motion && self.animate_tab,
-                                    )
-                                })
+                                .child(icon(FOLDER, GOLD, 14.))
                                 .child(div().truncate().child(label(&t.root))),
                             )
                             .when(self.tabs.len() > 1, |s| {
@@ -384,17 +362,15 @@ impl Explorer {
             .h(px(36.))
             .min_w_0()
             .flex_1()
-            .rounded_md()
             .bg(rgb(CANVAS))
-            .border_1()
-            .border_color(rgb(if address { ACCENT } else { LINE }))
+            .when(address, |s| s.child(underline()))
             .px(px(10.))
             .overflow_hidden();
         if address {
             path = path.child(enter(
                 div()
                     .truncate()
-                    .when(self.replace, |s| s.bg(rgb(0x444d73)))
+                    .when(self.replace, |s| s.bg(rgb(0x444444)))
                     .child(format!("{}│", self.address)),
                 "edit-location",
                 self.motion,
@@ -409,7 +385,7 @@ impl Explorer {
             path = path.child(
                 button("edit-path", Action::Address, cx)
                     .size(px(24.))
-                    .child(icon(FOLDER, ACCENT, 15.)),
+                    .child(icon(FOLDER, VIOLET, 15.)),
             );
             for (i, p) in crumbs.into_iter().enumerate() {
                 path = path.child(icon("\u{e76c}", MUTED, 10.).mx(px(4.))).child(
@@ -440,12 +416,9 @@ impl Explorer {
         };
         row()
             .px(px(16.))
-            .h(px(60.))
-            .bg(rgb(SURFACE))
+            .h(px(TOOLBAR_HEIGHT))
             .flex_shrink_0()
             .gap(px(4.))
-            .border_b_1()
-            .border_color(rgb(LINE))
             .child(tool(
                 "back",
                 "\u{e72b}",
@@ -471,13 +444,12 @@ impl Explorer {
             .child(
                 row()
                     .ml(px(8.))
-                    .w(px(194.))
+                    .w(px(if compact { 156. } else { 194. }))
+                    .flex_shrink_0()
                     .h(px(36.))
-                    .rounded_md()
                     .px(px(10.))
                     .bg(rgb(CANVAS))
-                    .border_1()
-                    .border_color(rgb(if search { ACCENT } else { LINE }))
+                    .when(search, |s| s.child(underline()))
                     .child(
                         button("search", Action::Search, cx)
                             .justify_start()
@@ -486,28 +458,25 @@ impl Explorer {
                             .flex_1()
                             .min_w_0()
                             .child(enter(
-                                icon("\u{e721}", if search { ACCENT } else { MUTED }, 14.),
+                                icon("\u{e721}", if search { WHITE } else { MUTED }, 14.),
                                 "search-focus",
                                 self.motion && search,
                             ))
                             .child(
                                 div()
                                     .truncate()
-                                    .when(search && self.replace, |s| s.bg(rgb(0x444d73)))
+                                    .when(search && self.replace, |s| s.bg(rgb(0x444444)))
                                     .text_color(rgb(if empty && !search { MUTED } else { INK }))
                                     .child(text),
                             ),
                     )
-                    .when(empty && !search, |s| {
+                    .when(empty && !search && !compact, |s| {
                         s.child(
                             div()
                                 .text_size(px(11.))
                                 .text_color(rgb(MUTED))
                                 .px(px(5.))
                                 .py(px(1.))
-                                .rounded_sm()
-                                .border_1()
-                                .border_color(rgb(LINE))
                                 .child("Ctrl+F"),
                         )
                     })
@@ -519,119 +488,18 @@ impl Explorer {
                         )
                     }),
             )
-    }
-}
-
-fn command(
-    id: &'static str,
-    glyph: &'static str,
-    label: &'static str,
-    action: Action,
-    cx: &mut Context<Explorer>,
-) -> Stateful<Div> {
-    button(id, action, cx)
-        .h(px(28.))
-        .px(px(7.))
-        .gap(px(7.))
-        .flex_shrink_0()
-        .child(icon(glyph, ACCENT, 13.))
-        .child(label)
-}
-
-fn command_separator() -> Div {
-    div().w(px(1.)).h(px(22.)).flex_shrink_0().bg(rgb(LINE))
-}
-
-impl Explorer {
-    fn command_bar(&self, compact: bool, cx: &mut Context<Self>) -> Div {
-        let tab = self.tab();
-        let direction = if tab.view.descending {
-            "\u{e70d}"
-        } else {
-            "\u{e70e}"
-        };
-        row()
-            .h(px(43.))
-            .bg(rgb(0x161b2a))
-            .flex_shrink_0()
-            .px(px(12.))
-            .gap(px(5.))
-            .text_size(px(12.))
-            .border_b_1()
-            .border_color(rgb(LINE))
-            .when(!compact, |s| {
-                s.child(command(
-                    "new-tab-command",
-                    "\u{e710}",
-                    "New tab",
-                    Action::NewTab,
-                    cx,
-                ))
-            })
-            .child(command(
-                "copy-path",
-                "\u{e8c8}",
-                "Copy path",
-                Action::CopyPath,
-                cx,
-            ))
-            .child(tool("split", "\u{e8a9}", Action::Split, true, cx))
-            .child(tool("refresh", "\u{e72c}", Action::Refresh, true, cx))
-            .child(command_separator())
-            .children(
-                [
-                    (Sort::Name, "sort-name-command", "Name"),
-                    (Sort::Size, "sort-size-command", "Size"),
-                ]
-                .map(|(sort, id, label)| {
-                    let active = tab.view.sort == sort;
-                    command(
-                        id,
-                        if active { direction } else { "\u{e8cb}" },
-                        label,
-                        Action::Order(sort),
-                        cx,
-                    )
-                    .when(active, |s| s.bg(rgb(ACTIVE)))
-                }),
-            )
-            .child(command_separator())
-            .child(
-                command("filter-command", "\u{e71c}", "Filter", Action::Search, cx)
-                    .when(self.edit == Edit::Search || !tab.query.is_empty(), |s| {
-                        s.bg(rgb(ACTIVE))
-                    }),
-            )
-            .child(div().flex_1())
-            .child(
-                command(
-                    "details-command",
-                    "\u{e946}",
-                    "Details",
-                    Action::ToggleDetails,
-                    cx,
-                )
-                .when(self.show_details, |s| s.bg(rgb(ACTIVE))),
-            )
             .child(
                 button("palette", Action::Prompt(Edit::Palette), cx)
-                    .ml(px(4.))
-                    .h(px(28.))
-                    .px(px(10.))
-                    .gap(px(7.))
                     .flex_shrink_0()
-                    .bg(wash(110., 0xbeb3ff, 0x969fff))
-                    .text_color(rgb(0x151531))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(icon("\u{e945}", 0x252044, 14.))
-                    .child("Actions")
+                    .h(px(32.))
+                    .px_2()
+                    .gap_2()
+                    .child(icon("\u{e712}", INK, 16.))
                     .when(!compact, |s| {
-                        s.child(
+                        s.child("Actions").child(
                             div()
                                 .text_size(px(11.))
-                                .rounded_sm()
-                                .px(px(4.))
-                                .bg(rgba(0xffffff45))
+                                .text_color(rgb(MUTED))
                                 .child("Ctrl+K"),
                         )
                     }),
@@ -649,7 +517,7 @@ impl Explorer {
         let t = &self.tabs[pane];
         let (glyph, tint) = match entry.kind {
             Kind::Directory => (FOLDER, GOLD),
-            Kind::Symlink => ("\u{e71b}", ACCENT),
+            Kind::Symlink => ("\u{e71b}", VIOLET),
             _ => match entry
                 .path
                 .extension()
@@ -693,28 +561,17 @@ impl Explorer {
             } else {
                 (size + 16.).max(36.)
             }))
-            .rounded_md()
+            .relative()
             .px(px(12.))
             .gap(px(6.))
             .when(grid, |s| s.flex_col().justify_center())
-            .when(selected, |s| {
-                s.bg(wash(95., 0x373660, 0x252d47)).child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(6.))
-                        .bottom(px(6.))
-                        .w(px(3.))
-                        .rounded_full()
-                        .bg(rgb(ACCENT)),
-                )
-            })
+            .when(selected, |s| s.child(selection_outline()))
             .when_some(
                 self.hover
                     .as_ref()
                     .filter(|h| h.pane == pane && h.path == entry.path),
                 |s, h| {
-                    s.bg(rgb(ACTIVE)).child(
+                    s.child(
                         div()
                             .absolute()
                             .bottom_0()
@@ -725,7 +582,6 @@ impl Explorer {
                     )
                 },
             )
-            .when(self.cut.contains(&entry.path), |s| s.opacity(0.45))
             .on_click(cx.listener(move |this, event: &ClickEvent, w, cx| {
                 this.switch(pane, cx);
                 let m = event.modifiers();
@@ -801,16 +657,25 @@ impl Explorer {
                     }),
                 );
         }
+        let cut = self.cut.contains(&entry.path);
         if grid && let Some(Preview::Image(bitmap)) = self.thumbnails.get(&entry.path) {
             cell = cell.child(
                 img(bitmap.clone())
+                    .when(cut, |s| s.opacity(0.45))
                     .size(px(size))
                     .object_fit(ObjectFit::Contain),
             );
         } else {
-            cell = cell.child(icon(glyph, tint, size));
+            cell = cell.child(icon(glyph, tint, size).when(cut, |s| s.opacity(0.36)));
         }
-        cell = cell.child(div().when(!grid, |s| s.flex_1()).truncate().child(name));
+        cell = cell.child(
+            div()
+                .when(!grid, |s| s.flex_1())
+                .when(selected, |s| s.font_weight(FontWeight::SEMIBOLD))
+                .when(cut, |s| s.opacity(0.45))
+                .truncate()
+                .child(name),
+        );
         if details {
             for col in order(t.view.reversed) {
                 cell = cell.child(
@@ -841,12 +706,26 @@ impl Explorer {
             .mx(px(20.))
             .px(px(12.))
             .flex_shrink_0()
-            .border_b_1()
-            .border_color(rgb(LINE))
             .text_size(px(12.))
             .gap(px(6.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(if pane == self.active { ACCENT } else { MUTED }));
+            .text_color(rgb(MUTED));
+        let sort_label = |name: &'static str, sort| {
+            row()
+                .gap_1()
+                .when(t.view.sort == sort, |s| {
+                    s.font_weight(FontWeight::SEMIBOLD).child(icon(
+                        if t.view.descending {
+                            "\u{e70d}"
+                        } else {
+                            "\u{e70e}"
+                        },
+                        MUTED,
+                        10.,
+                    ))
+                })
+                .child(name)
+        };
+
         if self.side.is_some() {
             header = header.child(
                 button(("pane", pane), Action::Switch(pane), cx)
@@ -854,11 +733,10 @@ impl Explorer {
                     .min_w_0()
                     .gap_2()
                     .justify_start()
-                    .child(icon(
-                        FOLDER,
-                        if self.active == pane { GOLD } else { MUTED },
-                        14.,
-                    ))
+                    .when(pane == self.active, |s| {
+                        s.font_weight(FontWeight::SEMIBOLD).child(underline())
+                    })
+                    .child(icon(FOLDER, GOLD, 14.))
                     .child(div().truncate().child(label(&t.root))),
             );
         } else {
@@ -866,7 +744,7 @@ impl Explorer {
                 button("order-name", Action::Order(Sort::Name), cx)
                     .flex_1()
                     .justify_start()
-                    .child("Name"),
+                    .child(sort_label("Name", Sort::Name)),
             );
             if details {
                 for i in order(t.view.reversed) {
@@ -879,7 +757,10 @@ impl Explorer {
                         .w(px(t.view.widths[i] as f32))
                         .when(i == 0, |s| s.justify_start())
                         .when(i == 1, |s| s.justify_end())
-                        .child(["Type", "Size"][i]),
+                        .child(sort_label(
+                            ["Type", "Size"][i],
+                            [Sort::Extension, Sort::Size][i],
+                        )),
                     );
                 }
             }
@@ -926,7 +807,7 @@ impl Explorer {
                         } else {
                             FOLDER
                         },
-                        ACCENT,
+                        WHITE,
                         33.,
                     ))
                     .child(empty)
@@ -935,8 +816,7 @@ impl Explorer {
                             button("retry", Action::Refresh, cx)
                                 .px(px(15.))
                                 .py(px(6.))
-                                .bg(rgb(ACTIVE))
-                                .text_color(rgb(ACCENT))
+                                .text_color(rgb(WHITE))
                                 .child("Try again"),
                         )
                     }),
@@ -1014,9 +894,6 @@ impl Explorer {
                     div()
                         .px(px(24.))
                         .py(px(8.))
-                        .border_t_1()
-                        .border_color(rgb(LINE))
-                        .bg(rgb(SURFACE))
                         .text_size(px(12.))
                         .truncate()
                         .child(details),
@@ -1026,11 +903,8 @@ impl Explorer {
             })
             .child(
                 row()
-                    .border_t_1()
-                    .border_color(rgb(LINE))
                     .px(px(24.))
                     .h(px(35.))
-                    .bg(rgb(0x141928))
                     .flex_shrink_0()
                     .gap(px(9.))
                     .text_size(px(12.))
@@ -1092,7 +966,6 @@ impl Render for Navigation {
                         .flex_col()
                         .child(explorer.tabs(cx))
                         .child(explorer.toolbar(window.viewport_size().width < px(940.), cx))
-                        .child(explorer.command_bar(window.viewport_size().width < px(940.), cx))
                 }
             })
             .unwrap_or_else(|_| div())
@@ -1153,8 +1026,7 @@ impl Render for Explorer {
                         .w((start.x - end.x).abs())
                         .h((start.y - end.y).abs())
                         .border_1()
-                        .border_color(rgb(ACCENT))
-                        .bg(rgba(0xb6acff30)),
+                        .border_color(rgb(WHITE)),
                 )
             })
             .on_mouse_down(
@@ -1189,7 +1061,7 @@ impl Render for Explorer {
                         AnyView::from(self.header.clone()).cached(
                             StyleRefinement::default()
                                 .w_full()
-                                .h(px(149.))
+                                .h(px(HEADER_HEIGHT))
                                 .flex_shrink_0(),
                         ),
                     )
@@ -1200,11 +1072,11 @@ impl Render for Explorer {
                             s.child(
                                 div()
                                     .absolute()
-                                    .top(px(104.))
+                                    .top(px(HEADER_HEIGHT - 2.))
                                     .left(relative(x))
                                     .w(relative(0.22))
                                     .h(px(2.))
-                                    .bg(rgb(ACCENT)),
+                                    .bg(rgb(WHITE)),
                             )
                         },
                     )
@@ -1233,13 +1105,13 @@ impl Render for Explorer {
                                                 .bg(rgb(if job.progress.paused() {
                                                     GOLD
                                                 } else {
-                                                    ACCENT
+                                                    WHITE
                                                 })),
                                         )
                                         .child(div().flex_1().truncate().child(job.label()))
                                         .child(
                                             button(("pause", i), Action::Control(i, false), cx)
-                                                .text_color(rgb(ACCENT))
+                                                .text_color(rgb(WHITE))
                                                 .child(if job.progress.paused() {
                                                     "Resume"
                                                 } else {
@@ -1266,7 +1138,7 @@ impl Explorer {
                 .gap_3()
                 .child(
                     button("dismiss", Action::Cancel, cx)
-                        .text_color(rgb(ACCENT))
+                        .text_color(rgb(WHITE))
                         .child("Close preview    Esc"),
                 )
                 .child(match preview {
@@ -1338,7 +1210,7 @@ impl Explorer {
             }
         };
         let danger = self.edit == Edit::Confirm(Command::Delete);
-        let tint = if danger { 0xff9199 } else { ACCENT };
+        let tint = if danger { 0xff9199 } else { WHITE };
         let dialog = div()
             .flex()
             .flex_col()
@@ -1351,21 +1223,15 @@ impl Explorer {
             })
             .p(px(20.))
             .gap(px(12.))
-            .rounded_xl()
             .bg(rgb(SURFACE))
-            .border_1()
-            .border_color(rgb(if danger { 0x733848 } else { 0x373f59 }))
             .child(
                 row()
                     .gap_3()
-                    .child(
-                        row()
-                            .size(px(38.))
-                            .justify_center()
-                            .rounded_lg()
-                            .bg(rgba((tint << 8) | 0x1e))
-                            .child(icon(glyph, if glyph == FOLDER { GOLD } else { tint }, 19.)),
-                    )
+                    .child(row().size(px(38.)).justify_center().child(icon(
+                        glyph,
+                        if glyph == FOLDER { GOLD } else { tint },
+                        19.,
+                    )))
                     .child(
                         div()
                             .flex_1()
@@ -1387,21 +1253,19 @@ impl Explorer {
             .when(!matches!(self.edit, Edit::Confirm(_)), |s| {
                 s.child(
                     row()
-                        .rounded_md()
                         .h(px(40.))
                         .flex_shrink_0()
                         .px_3()
                         .bg(rgb(CANVAS))
-                        .border_1()
-                        .border_color(rgb(ACCENT))
+                        .child(underline())
                         .child(
                             div()
                                 .min_w_0()
                                 .truncate()
-                                .when(self.replace, |s| s.bg(rgb(0x474270)))
+                                .when(self.replace, |s| s.bg(rgb(0x444444)))
                                 .child(self.input.clone()),
                         )
-                        .child(div().text_color(rgb(ACCENT)).child("│")),
+                        .child(div().text_color(rgb(WHITE)).child("│")),
                 )
             });
         let actions = row()
@@ -1420,18 +1284,10 @@ impl Explorer {
                     .px_3()
                     .h(px(32.))
                     .gap_3()
-                    .bg(rgb(tint))
-                    .text_color(rgb(0x151531))
+                    .text_color(rgb(tint))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(confirm)
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .px_1()
-                            .rounded_sm()
-                            .bg(rgba(0xffffff50))
-                            .child("Enter"),
-                    ),
+                    .child(div().text_size(px(11.)).px_1().child("Enter")),
             );
         let list = div().id("choices").w_full().min_h_0().overflow_y_scroll();
         let dialog = if self.edit == Edit::Indexed {
@@ -1470,14 +1326,15 @@ impl Explorer {
                             .h(px(34.))
                             .px_3()
                             .justify_between()
-                            .when(i == 0, |s| s.bg(rgb(ACTIVE)))
-                            .hover(|s| s.bg(rgb(0x323956)))
+                            .when(i == 0, |s| {
+                                s.font_weight(FontWeight::SEMIBOLD).child(side_mark())
+                            })
                             .child(name)
                             .when(!shortcut.is_empty(), |s| {
                                 s.child(
                                     div()
                                         .text_size(px(12.))
-                                        .text_color(rgb(ACCENT))
+                                        .text_color(rgb(WHITE))
                                         .child(shortcut),
                                 )
                             })

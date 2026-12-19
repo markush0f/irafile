@@ -61,7 +61,6 @@ struct Explorer {
     title_root: PathBuf,
     motion: bool,
     busy_since: Option<std::time::Instant>,
-    animate_tab: bool,
     copied: bool,
     show_details: bool,
     pins: Vec<Place>,
@@ -164,7 +163,6 @@ impl Explorer {
             title_root: root,
             motion: platform::animations_enabled(),
             busy_since: None,
-            animate_tab: true,
             copied: false,
             show_details: false,
             pins,
@@ -236,7 +234,6 @@ impl Explorer {
         self.replace = false;
         let tab = &mut self.tabs[self.active];
         // Switching existing tabs should never start a frame loop.
-        self.animate_tab = matches!(action, Action::NewTab | Action::Tab(_));
         match action {
             Action::Page(_) => unreachable!(),
             Action::Usn => {

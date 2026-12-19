@@ -8,14 +8,19 @@ y su propio Cargo.lock.
 
 ## Apariencia y movimiento
 
-La línea violeta y turquesa identifica la pestaña activa. La selección
-se distingue por el fondo y una marca lateral. Los accesos rápidos y los
-iconos de archivos usan colores por tipo. Las columnas alinean los tamaños
-a la derecha. En ventanas estrechas, el botón + de las pestañas conserva
-la acción de abrir otra y la barra muestra el último tramo de la ruta.
+Sobre fondo negro, la selección se distingue por el texto en seminegrita
+y una línea blanca de 1 px bajo la pestaña activa. Los accesos laterales,
+archivos y carpetas seleccionados llevan un contorno blanco completo de
+1 px. Los iconos conservan sus colores al 80 % de
+opacidad. El botón + abre otra pestaña. En ventanas estrechas la ruta
+muestra el último tramo y el menú **Actions** se reduce a tres puntos.
+
+Ctrl + K ofrece **Sort by name** y **Sort by size** en cualquier vista.
+**Toggle selection details** muestra u oculta la información inferior.
+**Details** cambia la vista a columnas.
 
 Las entradas de la paleta, los favoritos, la edición de ruta, el filtro,
-los detalles, el icono de pestaña nueva y la confirmación de copia de ruta
+los detalles y la confirmación de copia de ruta
 duran 100 ms. La barra bajo la ruta aparece tras 180 ms de espera.
 Al arrastrar, una línea ámbar anticipa la apertura de la carpeta. La barra
 de una copia verificada muestra su progreso y cambia de color al pausar.
@@ -176,7 +181,7 @@ completo. No requiere activar el diario ni cambia el índice guardado.
 
 En Actions se eligen List, Grid o Details, tamaño de iconos, extensiones,
 ocultos, orden por fecha de modificación o extensión y ancho y posición de
-las columnas Type y Size. Name y Size también están en la barra superior.
+las columnas Type y Size.
 Grid pide miniaturas a Windows para las filas visibles. Espacio presenta
 hasta 64 KiB de texto, una imagen, la primera página de un PDF u ocho
 fotogramas sin audio. La disponibilidad depende del formato y los códecs.
