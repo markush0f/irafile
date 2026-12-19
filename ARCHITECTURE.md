@@ -13,20 +13,30 @@ una lista virtualizada. Usa windows-sys para resolver carpetas conocidas,
 enumerar letras de unidad y abrir archivos mediante su asociación nativa.
 
 Cada pestaña conserva un listado Arc, historial y selección por índices
-de la vista filtrada. Engine::folder_view devuelve posiciones del listado,
-mantiene grupos por tipo y añade orden por extensión y modificación.
-Solo consulta metadatos adicionales para fecha u ocultos. El filtro
-local usa subcadenas con plegado ASCII. Se descartan resultados obsoletos.
-Las vistas de lista, detalles y cuadrícula virtualizan filas. El segundo
-panel utiliza otra pestaña. Watch invalida la caché y el refresco vuelve
-a localizar selecciones por ruta nativa. F5 permite la recarga manual.
+de la vista filtrada. `Entry` y `ScanEntry` exponen `modified`, `created`
+y `attributes` extraídos directamente de `NtQueryDirectoryFile` en Windows
+sin llamadas adicionales. Engine::folder_view devuelve posiciones del listado,
+mantiene grupos por tipo y añade orden por extensión, modificación y creación
+reutilizando esos metadatos. El filtro local usa subcadenas con plegado ASCII.
+Las vistas de lista, detalles y cuadrícula (con columnas adaptables al ancho)
+virtualizan filas, incluida la agrupación `Group by`. La barra de comandos
+clásica, los temas (`Black`, `Dark`, `Light`) y las múltiples ventanas
+comparten un mismo `Arc<Engine>`. Watch invalida la caché y el refresco vuelve
+a localizar selecciones por ruta nativa. F5 permite la recarga manual y `tick()`
+detecta altas/bajas de unidades vía `GetLogicalDrives()`.
 Las rutas UNC usan la cola remota. Una unidad mapeada puede usar la local.
 
 GPUI reutiliza la composición del lateral y la cabecera mediante dos vistas
 en caché. Los cambios de navegación, edición y configuración invalidan las
 vistas afectadas. Seleccionar filas o abrir la vista previa conserva ambas.
 La cabecera suma 40 px de pestañas y 48 px de navegación. La caché y el
-indicador de carga comparten esa altura. El lateral mide 192 px. La línea
+indicador de carga comparten esa altura. El lateral (`sidebar.rs`) mide
+244 px por defecto (redimensionable entre 180 y 420 px y ocultable con
+`Ctrl + B`), adapta sus colores al tema activo y mantiene un árbol de
+carpetas asíncrono sobre `Engine::open` (máximo 16 niveles y 250
+subcarpetas por nodo) con secciones plegables (`QUICK ACCESS`, `FAVORITES`,
+`THIS PC`, `RECENT`), menú contextual nativo por nodo y caché GPUI en
+`Navigation::Rail`. La línea
 inferior de la pestaña activa y el contorno completo de las filas y celdas
 seleccionadas se superponen sin alterar sus dimensiones. Los indicadores
 de espera y arrastre aprovechan los fotogramas de las operaciones activas.
@@ -60,9 +70,13 @@ COM y WinRT, image para los fotogramas de GPUI, zip para archivos comprimidos,
 regex para plantillas, serde_json y tempfile para persistir rutas UTF-16
 mediante sustitución de un archivo temporal.
 
-La activación explícita de archivos regulares usa ShellExecuteW. Menús,
-portapapeles, arrastre externo, papelera y copias ordinarias dependen del
-Shell. Las operaciones IFileOperation usan su propio apartamento OLE.
+La activación explícita de archivos regulares usa ShellExecuteW en un hilo
+propio con COM STA (`COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE`).
+Menús (incluyendo menú de fondo en espacio vacío y `CMF_EXTENDEDVERBS` con
+`Shift+clic derecho`), portapapeles, arrastre externo (`COPY|MOVE|LINK`),
+papelera y copias/movimientos ordinarios dependen del Shell. Las operaciones
+IFileOperation usan su propio apartamento OLE; soltar archivos mueve en el
+mismo volumen y copia entre volúmenes distintos (`Ctrl` copia, `Shift` mueve).
 El clic derecho conserva las rutas seleccionadas y obtiene el HWND de la
 ventana con `raw-window-handle`. El menú se abre en el hilo de interfaz
 tras liberar el acceso exclusivo de GPUI. Así el bucle de mensajes de

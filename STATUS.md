@@ -6,6 +6,49 @@ en [benchmarks](benchmarks/README.md).
 
 ## Estado
 
+- Rediseño completo de la barra lateral izquierda ([sidebar.rs](ui/src/sidebar.rs)
+  y [view.rs](ui/src/view.rs)): árbol de carpetas expandible con carga
+  asíncrona (`Engine::open`) y guías verticales de sangrado (capado a 16
+  niveles y 250 subcarpetas por nodo), secciones plegables (`QUICK ACCESS`,
+  `FAVORITES` con botón rápido de desanclar, `THIS PC` con unidades
+  expandibles, espacio libre y barra de capacidad, y `RECENT` con hasta 6
+  carpetas recientes), cabecera con localización de la carpeta activa en
+  el árbol, plegado global y estrella de favorito, menú contextual nativo
+  con clic derecho por nodo, clic central en nueva pestaña, destino de
+  arrastre en cada nodo, ocultación (`Ctrl+B`), redimensionado por arrastre
+  (`180–420 px`) y persistencia de ancho/visibilidad/secciones en `session.json`.
+
+- Paridad funcional con Windows File Explorer implementada en motor y UI
+  (Fases 0 a 7):
+  - **Motor (`src/`)**: `NtQueryDirectoryFile` expone `modified`, `created`
+    y `attributes` sin llamadas al sistema extra; `Engine::folder_view`
+    reutiliza esos metadatos para ordenar (`Modified`, `Created`) y filtrar
+    ocultos sin `symlink_metadata()` redundante. `platform::open_file`
+    inicializa COM STA antes de `ShellExecuteW`.
+  - **Teclado y edición (`ui/`)**: `TextInput` UTF-8 con cursor, selección
+    y navegación por palabra; atajos `Home`, `End`, `PageUp`, `PageDown`,
+    `Left`/`Right` en `Grid`, `Ctrl+Shift+Tab`, `Ctrl+1..9`, `Alt+D`,
+    `Shift+F10`/`Menu`; `Supr` directo a Papelera (`Shift+Supr` mantiene
+    confirmación); suma de bytes seleccionados y toggles de vista en la
+    barra inferior.
+  - **Vistas y columnas**: columnas `Date modified` y `Date created`,
+    redimensionado arrastrando cabecera, `Grid` adaptable al ancho,
+    agrupación virtualizada (`Group by`), presets de iconos y renombrado
+    inline (`F2` en selección única).
+  - **Shell y arrastre**: clic derecho en espacio vacío (`BackgroundMenu`),
+    `Shift+clic derecho` (`CMF_EXTENDEDVERBS`), `IFileOperation::MoveItem`
+    con semántica Windows (mover en mismo volumen, copiar en distinto,
+    `Ctrl`/`Shift`), soltar en breadcrumbs y selección por rectángulo en
+    espacio vacío inferior.
+  - **Lateral, ventanas, búsqueda y sesión**: unidades con etiqueta de
+    volumen, tipo y barra de espacio libre/usado; detección automática de
+    USB en `tick()`; vista `This PC` y acceso/vaciado de Papelera; barra de
+    comandos conmutable; multiventana (`Ctrl+Shift+W`) compartiendo
+    `Arc<Engine>`; temas (`OLED Black` / `Dark` / `Light`); búsqueda
+    estructurada (`ext:`, `kind:`, `size:`, `modified:`, globs); vista
+    previa de archivos ZIP y metadatos NTFS; persistencia de tema, barra de
+    comandos y confirmación de Papelera en `session.json`.
+
 - Añadidas cuatro animaciones cortas en `ui/` bajo `self.motion`: entrada
   de pestaña nueva (90 ms por ID único), línea activa de pestaña (80 ms),
   pulso dorado al soltar en carpeta o pestaña destino (140 ms) y fundido

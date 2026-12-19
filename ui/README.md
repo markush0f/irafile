@@ -87,28 +87,30 @@ La barra inferior muestra el estado, la selección y los errores.
 | Acción | Control |
 |---|---|
 | Abrir archivo o carpeta | Doble clic o Intro |
-| Seleccionar, alternar o ampliar rango | Clic, Ctrl + clic, Mayús + clic o flechas |
-| Seleccionar por rectángulo | Arrastrar desde el margen lateral del listado |
+| Seleccionar, alternar o ampliar rango | Clic, Ctrl + clic, Mayús + clic, flechas, `Home`, `End`, `RePág`, `AvPág` |
+| Seleccionar por rectángulo | Arrastrar desde márgenes o espacio vacío inferior |
 | Seleccionar todo el listado filtrado | Ctrl + A |
-| Abrir carpeta en otra pestaña o cerrar pestaña | Botón central sobre la carpeta o pestaña |
+| Abrir carpeta en otra pestaña o cerrar pestaña | Botón central sobre la carpeta, acceso lateral o pestaña |
 | Atrás y adelante | Botones laterales o Alt + izquierda/derecha |
 | Subir | Alt + arriba o Retroceso |
-| Editar ruta absoluta, también UNC | Ctrl + L, Tab para completar carpeta, Intro |
-| Abrir un segmento de ruta | Clic sobre el segmento |
-| Duplicar, cambiar, cerrar y recuperar pestaña | Ctrl + T, Ctrl + Tab, Ctrl + W, Ctrl + Mayús + T |
+| Editar ruta absoluta, también UNC | Ctrl + L o Alt + D, Tab para completar carpeta, Intro |
+| Abrir o soltar archivos en segmento de ruta | Clic o arrastrar sobre el segmento |
+| Duplicar, cambiar, cerrar y recuperar pestaña | Ctrl + T, Ctrl + Tab / Ctrl + Mayús + Tab, Ctrl + 1..9, Ctrl + W, Ctrl + Mayús + T |
+| Abrir nueva ventana (caché compartida) | Ctrl + Mayús + W |
+| Mostrar u ocultar la barra lateral (con árbol de carpetas) | Ctrl + B (arrastrar el borde derecho para redimensionar) |
 | Reordenar pestañas | Arrastrar una pestaña sobre otra |
 | Mostrar dos pestañas a la vez | F6. Clic en la ruta del panel para activarlo |
 | Filtrar el nivel actual | Escribir directamente o Ctrl + F |
-| Indexar y buscar en el árbol actual | Ctrl + Mayús + F. Clic en el resultado para localizarlo |
-| Recargar carpeta y unidades | F5 |
+| Indexar y buscar en el árbol actual | Ctrl + Mayús + F (admite `ext:`, `kind:`, `size:`, `modified:` y `*`/`?`) |
+| Recargar carpeta y unidades | F5 (los discos USB se detectan automáticamente) |
 | Copiar, cortar, pegar y duplicar archivos | Ctrl + C, Ctrl + X, Ctrl + V, Ctrl + D |
 | Copiar la ruta activa | Ctrl + Mayús + C |
 | Crear archivo o carpeta | Ctrl + N o Ctrl + Mayús + N |
-| Renombrar selección | F2 |
+| Renombrar selección (inline en 1 archivo, lote en 2+) | F2 |
 | Deshacer o rehacer renombrados y movimientos entre paneles | Ctrl + Z o Ctrl + Y |
-| Papelera o eliminación permanente | Supr o Mayús + Supr, con confirmación |
-| Menú de Windows y propiedades | Clic derecho sobre un elemento y Alt + Intro. El menú conserva la selección múltiple si pulsas sobre ella |
-| Alternar vista previa derecha | Espacio o botón junto al filtro. Esc cierra el panel |
+| Papelera directa o eliminación permanente confirmada | Supr o Mayús + Supr |
+| Menú de Windows (fila, fondo vacío, extendido) y propiedades | Clic derecho, Mayús + clic derecho, Mayús + F10 y Alt + Intro |
+| Alternar vista previa derecha (con ZIP y metadatos) | Espacio o botón junto al filtro. Esc cierra el panel |
 
 El editor escribe al final. Ctrl + A prepara el reemplazo completo.
 El filtro local y el autocompletado ignoran el caso ASCII. La búsqueda
