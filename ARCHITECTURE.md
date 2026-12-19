@@ -57,6 +57,15 @@ mediante sustitución de un archivo temporal.
 La activación explícita de archivos regulares usa ShellExecuteW. Menús,
 portapapeles, arrastre externo, papelera y copias ordinarias dependen del
 Shell. Las operaciones IFileOperation usan su propio apartamento OLE.
+El clic derecho conserva las rutas seleccionadas y obtiene el HWND de la
+ventana con `raw-window-handle`. El menú se abre en el hilo de interfaz
+tras liberar el acceso exclusivo de GPUI. Así el bucle de mensajes de
+TrackPopupMenu puede atender el temporizador de actualización de 450 ms.
+Al iniciar, la interfaz solicita el tema oscuro para los menús de este
+proceso. La función no documentada SetPreferredAppMode se resuelve en
+UxTheme del sistema por el ordinal 135 solo desde la compilación 18362
+de Windows 10 y en Windows 11. Se conserva el tema de Windows si la
+función falta, no se puede comprobar la versión o se usa alto contraste.
 Los diálogos y las garantías de Windows pueden variar por volumen.
 La cola usa operations::copy_resumable. Cada pasada informa
 de bytes y permite cancelar. La cola procesa un lote a la vez. Antes de

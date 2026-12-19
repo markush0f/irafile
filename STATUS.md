@@ -6,6 +6,19 @@ en [benchmarks](benchmarks/README.md).
 
 ## Estado
 
+- Menú contextual oscuro en IraFiles sin cambiar la configuración de
+  Windows. Se verificó el cambio de fondo claro a oscuro en capturas del
+  menú nativo en Windows 11, compilación 26300. El modo de alto contraste
+  conserva el tema del sistema. Falta comprobarlo en una sesión que lo use.
+
+- Corregido el cierre al hacer clic derecho. La traza reprodujo el acceso
+  simultáneo a GPUI desde el temporizador durante TrackPopupMenu. Ahora
+  el menú se abre al terminar el evento y pertenece a la ventana pulsada.
+  Pasaron formato, Clippy, 18 pruebas de UI, compilación release y
+  `window_probe` con `IRA_SMOKE_ONLY=1`. Se comprobó el menú abierto
+  más de un segundo, su cancelación y la respuesta posterior con y sin
+  vista previa. Queda probar extensiones de terceros del menú de Windows.
+
 - Panel derecho de vista previa disponible con Espacio, Ctrl + K o el botón
   junto al filtro. El Markdown usa pulldown-cmark y el código usa syntect.
   Los informes conservan su vista completa. Pasaron formato, Clippy, las

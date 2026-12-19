@@ -19,6 +19,10 @@ Ctrl + K ofrece **Sort by name** y **Sort by size** en cualquier vista.
 **Toggle selection details** muestra u oculta la información inferior.
 **Details** cambia la vista a columnas.
 
+El menú del clic derecho usa el tema oscuro nativo cuando está disponible.
+Se respetan los ajustes de alto contraste. Las extensiones de terceros
+pueden dibujar sus propios elementos.
+
 Las entradas de la paleta, los favoritos, la edición de ruta, el filtro,
 los detalles y la confirmación de copia de ruta
 duran 100 ms. La barra bajo la ruta aparece tras 180 ms de espera.
@@ -99,7 +103,7 @@ La barra inferior muestra el estado, la selección y los errores.
 | Renombrar selección | F2 |
 | Deshacer o rehacer renombrados y movimientos entre paneles | Ctrl + Z o Ctrl + Y |
 | Papelera o eliminación permanente | Supr o Mayús + Supr, con confirmación |
-| Menú de Windows y propiedades | Clic derecho y Alt + Intro |
+| Menú de Windows y propiedades | Clic derecho sobre un elemento y Alt + Intro. El menú conserva la selección múltiple si pulsas sobre ella |
 | Alternar vista previa derecha | Espacio o botón junto al filtro. Esc cierra el panel |
 
 El editor escribe al final. Ctrl + A prepara el reemplazo completo.
