@@ -681,6 +681,7 @@ impl Explorer {
 }
 
 fn main() {
+    platform::prefer_dark_menus();
     let root = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)

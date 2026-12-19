@@ -96,6 +96,64 @@ pub fn open_file(path: &Path) -> Result<(), String> {
     }
 }
 
+/// Request dark native menus before Windows creates the first popup.
+pub fn prefer_dark_menus() {
+    use windows_sys::{
+        Wdk::System::SystemServices::RtlGetVersion,
+        Win32::{
+            System::{
+                LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
+                SystemInformation::OSVERSIONINFOW,
+            },
+            UI::{
+                Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
+                WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW},
+            },
+        },
+        core::w,
+    };
+    let mut version = OSVERSIONINFOW {
+        dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: Both output buffers carry their native size. Ordinal 135 changed
+    // ABI in Windows 10 1903. Only resolve it on matching builds, from System32.
+    unsafe {
+        if RtlGetVersion(&mut version) != 0
+            || version.dwMajorVersion != 10
+            || version.dwBuildNumber < 18362
+            || SystemParametersInfoW(
+                SPI_GETHIGHCONTRAST,
+                contrast.cbSize,
+                (&raw mut contrast).cast(),
+                0,
+            ) == 0
+            || contrast.dwFlags & HCF_HIGHCONTRASTON != 0
+        {
+            return;
+        }
+        let theme = LoadLibraryExW(
+            w!("uxtheme.dll"),
+            ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        );
+        if theme.is_null() {
+            return;
+        }
+        // Keep the module loaded for the process lifetime. SetPreferredAppMode
+        // is an optional, undocumented WINAPI function taking a 32-bit enum.
+        if let Some(proc) = GetProcAddress(theme, 135usize as *const u8) {
+            let set_mode: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(proc);
+            const FORCE_DARK: i32 = 2;
+            set_mode(FORCE_DARK);
+        }
+    }
+}
+
 /// Honor the user's Windows visual effects preference at startup.
 pub fn animations_enabled() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
