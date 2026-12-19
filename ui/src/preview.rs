@@ -2,11 +2,14 @@ use super::*;
 use irafiles::{Location, Task, Thumbnail};
 use std::{collections::HashMap, io::Read, os::windows::fs::MetadataExt, sync::Arc};
 
+pub const TEXT_LIMIT: u64 = 64 * 1024;
+
 pub enum Preview {
     Frames(JoinHandle<Result<RenderImage, String>>),
     Loading(Task<Arc<Thumbnail>>),
     Image(Arc<RenderImage>),
-    Reading(JoinHandle<std::io::Result<String>>),
+    Reading(JoinHandle<std::io::Result<Vec<document::Block>>>),
+    Document(Vec<document::Block>),
     Text(String),
 }
 pub type Thumbnails = HashMap<PathBuf, Preview>;
@@ -43,11 +46,12 @@ impl Preview {
                 let Self::Reading(job) = std::mem::replace(self, Self::Text(String::new())) else {
                     unreachable!()
                 };
-                *self = Self::Text(match job.join() {
-                    Ok(Ok(text)) => text,
-                    Ok(Err(e)) => e.to_string(),
-                    Err(_) => "Preview failed".into(),
-                });
+                *self = match job.join() {
+                    Ok(Ok(blocks)) if blocks.is_empty() => Self::Text("Empty file".into()),
+                    Ok(Ok(blocks)) => Self::Document(blocks),
+                    Ok(Err(e)) => Self::Text(e.to_string()),
+                    Err(_) => Self::Text("Preview failed".into()),
+                };
             }
             Self::Reading(_) => return true,
             _ => {}
@@ -77,49 +81,93 @@ fn media(path: &std::path::Path) -> bool {
             | "heic"
     )
 }
-impl Explorer {
-    pub fn look(&mut self) {
-        let Some(entry) = self.tab().selected.and_then(|i| self.tab().entry(i)) else {
-            return;
-        };
-        if entry.kind != Kind::File {
-            return;
+#[derive(Default)]
+pub struct Pane {
+    pub visible: bool,
+    pub path: Option<PathBuf>,
+    pub content: Option<Preview>,
+    pub revision: usize,
+    since: Option<std::time::Instant>,
+    stale: bool,
+}
+
+impl Pane {
+    // Let one outstanding read finish before starting another. Never display
+    // its result once the selection has changed.
+    fn update(&mut self, path: Option<&std::path::Path>, engine: &Engine) -> bool {
+        if self.path.as_deref() != path {
+            self.path = path.map(std::path::Path::to_path_buf);
+            self.revision = self.revision.wrapping_add(1);
+            self.since = path.map(|_| std::time::Instant::now());
+            self.stale = true;
         }
-        let path = entry.path.clone();
+        if self.content.as_mut().is_some_and(Preview::poll) {
+            return true;
+        }
+        if self.stale {
+            self.content = None;
+            self.stale = false;
+        }
+        if let Some(start) = self.since {
+            if start.elapsed() < Duration::from_millis(120) {
+                return true;
+            }
+            self.since = None;
+            if let Some(path) = self.path.clone() {
+                self.content = Some(Self::load(path, engine));
+                return true;
+            }
+        }
+        false
+    }
+
+    fn load(path: PathBuf, engine: &Engine) -> Preview {
         let ext = path
             .extension()
             .unwrap_or_default()
             .to_string_lossy()
             .to_ascii_lowercase();
-        self.preview = Some(
-            if matches!(ext.as_str(), "pdf" | "mp4" | "avi" | "mkv" | "mov") {
-                Preview::Frames(std::thread::spawn(move || {
-                    crate::media::render(&path, ext == "pdf").map_err(|e| e.to_string())
-                }))
-            } else if media(&path) {
-                self.engine
-                    .thumbnail(path, 1024, Location::Local)
-                    .map(Preview::Loading)
-                    .unwrap_or_else(|e| Preview::Text(e.to_string()))
-            } else {
-                Preview::Reading(std::thread::spawn(move || {
-                    if path.symlink_metadata()?.file_attributes() & 0x400 != 0 {
-                        return Err(std::io::Error::other("Links disabled"));
-                    }
-                    let mut bytes = vec![];
-                    std::fs::File::open(path)?
-                        .take(65536)
-                        .read_to_end(&mut bytes)?;
-                    if bytes.contains(&0) {
-                        return Ok("Binary file".into());
-                    }
-                    Ok(String::from_utf8_lossy(&bytes).into_owned())
-                }))
-            },
-        );
+        if matches!(ext.as_str(), "pdf" | "mp4" | "avi" | "mkv" | "mov") {
+            Preview::Frames(std::thread::spawn(move || {
+                crate::media::render(&path, ext == "pdf").map_err(|e| e.to_string())
+            }))
+        } else if media(&path) {
+            engine
+                .thumbnail(path, 1024, Location::Local)
+                .map(Preview::Loading)
+                .unwrap_or_else(|e| Preview::Text(e.to_string()))
+        } else {
+            Preview::Reading(std::thread::spawn(move || {
+                if path.symlink_metadata()?.file_attributes() & 0x400 != 0 {
+                    return Err(std::io::Error::other("Links disabled"));
+                }
+                let mut bytes = vec![];
+                std::fs::File::open(path)?
+                    .take(TEXT_LIMIT)
+                    .read_to_end(&mut bytes)?;
+                if bytes.contains(&0) {
+                    return Err(std::io::Error::other("Binary file"));
+                }
+                Ok(document::format(
+                    String::from_utf8_lossy(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
+                        .into_owned(),
+                    &ext,
+                ))
+            }))
+        }
     }
+}
+
+impl Explorer {
     pub fn poll_previews(&mut self) -> bool {
-        let mut busy = self.preview.as_mut().is_some_and(Preview::poll);
+        let tab = &self.tabs[self.active];
+        let path = tab
+            .selected
+            .and_then(|i| tab.entry(i))
+            .filter(|entry| self.preview.visible && entry.kind == Kind::File)
+            .map(|entry| entry.path.as_path());
+        let mut busy = self.preview.update(path, &self.engine);
+        busy |= self.report.as_mut().is_some_and(Preview::poll);
         for thumb in self.thumbnails.values_mut() {
             busy |= thumb.poll();
         }

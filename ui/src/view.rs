@@ -488,6 +488,7 @@ impl Explorer {
                         )
                     }),
             )
+            .child(tool("preview-pane", "\u{e8a1}", Action::Preview, true, cx))
             .child(
                 button("palette", Action::Prompt(Edit::Palette), cx)
                     .flex_shrink_0()
@@ -700,7 +701,8 @@ impl Explorer {
         let t = &self.tabs[pane];
         let count = t.len();
         let columns = t.columns();
-        let details = t.view.layout == Layout::Details && self.side.is_none();
+        let details =
+            t.view.layout == Layout::Details && self.side.is_none() && !self.preview.visible;
         let mut header = row()
             .h(px(38.))
             .mx(px(20.))
@@ -1130,31 +1132,104 @@ impl Render for Explorer {
 }
 
 impl Explorer {
+    fn preview_pane(&self, cx: &mut Context<Self>) -> Div {
+        let path = self.preview.path.as_deref();
+        let title = path.map(label).unwrap_or_else(|| "Preview".into());
+        let header = row()
+            .h(px(38.))
+            .flex_shrink_0()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .child(
+                button("dismiss-preview", Action::Preview, cx)
+                    .size(px(28.))
+                    .child(icon("\u{e711}", MUTED, 12.)),
+            );
+        let panel = div()
+            .flex()
+            .flex_col()
+            .w(relative(0.42))
+            .flex_shrink_0()
+            .min_h_0()
+            .px_4()
+            .pb_3()
+            .gap_2()
+            .bg(rgb(SURFACE))
+            .overflow_hidden()
+            .child(header);
+        if path.is_none() {
+            return panel.child(
+                div()
+                    .text_color(rgb(MUTED))
+                    .child("Select a file to preview"),
+            );
+        };
+        match &self.preview.content {
+            Some(Preview::Image(image)) => panel.child(
+                img(image.clone())
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .object_fit(ObjectFit::Contain),
+            ),
+            Some(Preview::Document(blocks)) => {
+                let truncated = self
+                    .tab()
+                    .selected
+                    .and_then(|i| self.tab().entry(i))
+                    .and_then(|entry| entry.bytes)
+                    .is_some_and(|size| size > crate::preview::TEXT_LIMIT);
+                panel
+                    .child(
+                        div()
+                            .id(("preview", self.preview.revision))
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .children(blocks.iter().map(|b| b.render())),
+                    )
+                    .when(truncated, |s| {
+                        s.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(MUTED))
+                                .child("Showing first 64 KiB"),
+                        )
+                    })
+            }
+            Some(Preview::Text(text)) => {
+                panel.child(div().text_color(rgb(MUTED)).child(text.clone()))
+            }
+            _ => panel.child(div().text_color(rgb(MUTED)).child("Loading?")),
+        }
+    }
+
     fn body(&self, cx: &mut Context<Self>) -> Div {
         let panel = div().flex().flex_col().flex_1().min_h_0().min_w_0();
-        if let Some(preview) = &self.preview {
+        if let Some(report) = &self.report {
             return panel
                 .p_4()
                 .gap_3()
-                .child(
-                    button("dismiss", Action::Cancel, cx)
-                        .text_color(rgb(WHITE))
-                        .child("Close preview    Esc"),
-                )
-                .child(match preview {
-                    Preview::Image(image) => img(image.clone())
-                        .flex_1()
-                        .min_h_0()
-                        .object_fit(ObjectFit::Contain)
-                        .into_any_element(),
-                    Preview::Text(text) => div()
-                        .id("code")
+                .child(button("dismiss-report", Action::Cancel, cx).child("Close report    Esc"))
+                .child(match report {
+                    Preview::Document(blocks) => div()
+                        .id("report")
                         .flex_1()
                         .overflow_y_scroll()
-                        .font_family("Consolas")
-                        .child(text.clone())
+                        .children(blocks.iter().map(|b| b.render()))
                         .into_any_element(),
-                    _ => div().child("Loading…").into_any_element(),
+                    Preview::Text(text) => div().child(text.clone()).into_any_element(),
+                    _ => div().child("Loading?").into_any_element(),
                 });
         }
         let (glyph, title, hint, confirm) = match self.edit {
@@ -1206,7 +1281,7 @@ impl Explorer {
                 } else {
                     panes = panes.child(self.content(self.active, cx));
                 }
-                return panes;
+                return panes.when(self.preview.visible, |s| s.child(self.preview_pane(cx)));
             }
         };
         let danger = self.edit == Edit::Confirm(Command::Delete);

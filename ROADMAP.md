@@ -128,6 +128,8 @@ y doble panel, arrastre, filtros e índice recursivo bajo demanda, vistas
 virtualizadas, miniaturas, vista previa, vigilancia, paleta y sesión local.
 La cabecera negra de dos filas agrupa navegación y filtro. Las acciones
 secundarias siguen disponibles en Ctrl + K, también en doble panel.
+Espacio alterna el panel derecho de vista previa con Markdown formateado,
+resaltado de sintaxis y contenido multimedia.
 Incluye creación, renombrado por lotes con historial, ZIP, comandos del
 Shell y copia verificada entre paneles.
 

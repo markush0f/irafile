@@ -101,6 +101,7 @@ impl Explorer {
                 },
                 ToggleMotion,
             ),
+            ("Toggle preview pane   Space", Preview),
             ("Toggle selection details", ToggleDetails),
             ("Sort by name", Order(Sort::Name)),
             ("Sort by size", Order(Sort::Size)),
@@ -252,7 +253,7 @@ impl Explorer {
         use irafiles::{Index, insights};
         let root = self.tab().root.clone();
         let other = self.side.map(|i| self.tabs[i].root.clone());
-        self.preview = Some(preview::Preview::Reading(std::thread::spawn(move || {
+        self.report = Some(preview::Preview::Reading(std::thread::spawn(move || {
             let mut rows = vec![root.display().to_string()];
             match kind {
                 Report::Usage => {
@@ -304,7 +305,7 @@ impl Explorer {
                     }
                 }
             }
-            Ok(rows.join("\n"))
+            Ok(document::format(rows.join("\n"), ""))
         })));
     }
 

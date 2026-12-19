@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod browser;
 mod commands;
+mod document;
 mod drag;
 mod files;
 mod media;
@@ -52,7 +53,8 @@ struct Explorer {
     input: String,
     targets: Vec<PathBuf>,
     directories: Vec<bool>,
-    preview: Option<preview::Preview>,
+    preview: preview::Pane,
+    report: Option<preview::Preview>,
     thumbnails: preview::Thumbnails,
     engine: std::sync::Arc<Engine>,
     focus: FocusHandle,
@@ -154,7 +156,8 @@ impl Explorer {
             input: String::new(),
             targets: vec![],
             directories: vec![],
-            preview: None,
+            preview: Default::default(),
+            report: None,
             thumbnails: Default::default(),
             engine: std::sync::Arc::new(engine),
             focus,
@@ -207,6 +210,7 @@ impl Explorer {
             cx.notify();
             return;
         }
+        self.report = None;
         let edit = self.edit;
         // Selection and overlay frames reuse both navigation surfaces.
         if !matches!(
@@ -227,7 +231,6 @@ impl Explorer {
         if edit == Edit::Indexed && !matches!(action, Action::Submit) {
             self.search = Default::default();
         }
-        self.preview = None;
         self.edit = Edit::None;
         self.message = None;
         self.copied = false;
@@ -401,7 +404,7 @@ impl Explorer {
             Action::Width(i, d) => {
                 tab.view.widths[i] = tab.view.widths[i].saturating_add_signed(d).clamp(64, 230)
             }
-            Action::Preview => self.look(),
+            Action::Preview => self.preview.visible = !self.preview.visible,
             Action::Cancel => {}
             Action::Complete => {
                 self.edit = Edit::Address;
@@ -521,7 +524,7 @@ impl Explorer {
         let name = key.key.as_str();
         let editing = self.edit != Edit::None;
         let shift = key.modifiers.shift;
-        if self.preview.is_some() {
+        if self.report.is_some() {
             self.action(Action::Cancel, window, cx);
             return;
         }
@@ -591,6 +594,7 @@ impl Explorer {
                 self.edit = Edit::None;
                 None
             }
+            "escape" if !editing && self.preview.visible => Some(Action::Preview),
             "escape" => Some(Action::Reset),
             "enter" if self.edit == Edit::Address => {
                 let path = PathBuf::from(self.address.trim_matches('"'));

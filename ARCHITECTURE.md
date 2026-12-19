@@ -41,6 +41,13 @@ las coincidencias previas. La paleta permite reconstruir y abrir un índice
 dedicado en el perfil local. La carga comprueba raíz y formato. Los índices
 guardados pueden estar obsoletos y no se usan para autorizar escrituras.
 
+El panel derecho sigue la selección de la pestaña activa tras 120 ms de
+estabilidad. Espera al trabajo anterior y descarta resultados obsoletos.
+La lectura de hasta 64 KiB y el formato se ejecutan fuera del hilo de GPUI.
+`pulldown-cmark` aporta el análisis de Markdown y `syntect` los colores
+por lenguaje, también en bloques delimitados. GPUI dibuja texto y estilos
+nativos sin navegador. Los informes mantienen su vista completa.
+
 Las miniaturas usan Engine::thumbnail. La vista
 previa decodifica PDF y vídeo en hilos WinRT. La interfaz usa windows para
 COM y WinRT, image para los fotogramas de GPUI, zip para archivos comprimidos,
