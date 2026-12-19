@@ -38,8 +38,11 @@ en [benchmarks](benchmarks/README.md).
   como actuales. Ctrl + K ofrece análisis de tamaño, duplicados, comparación
   y copia de archivos directos ausentes. Sin dependencias nuevas.
 
-- Fase de refinamiento visual de GPUI. Cambiaron la paleta, los iconos,
-  las pestañas, las cabeceras, la selección y los diálogos. Las animaciones
+- Interfaz GPUI con fondo negro y cabecera de 88 px en dos filas. Se retiró
+  la barra redundante y se completó Ctrl + K con ordenación por nombre y
+  tamaño y detalles de selección. La pestaña activa lleva una línea inferior
+  blanca de 1 px. Los archivos, carpetas y accesos laterales seleccionados
+  mantienen el contorno completo y la seminegrita. Las animaciones
   de 100 ms siguen la preferencia de Windows. Ctrl + K y «animations»
   permite alternarlas en esta sesión. El indicador de espera se retrasa
   180 ms y la apertura por arrastre conserva sus 750 ms.
@@ -147,10 +150,12 @@ Otra detecta un prefijo alterado sin publicar. La prueba interactiva abrió
 F6, F2, búsqueda USN y sincronización desde la paleta. Comprobó contenido
 copiado, carpeta vacía y conservación de un destino ocupado.
 
-En la revisión visual pasaron formato, Clippy con advertencias como errores,
-10 pruebas de interfaz y compilación release. Se inspeccionaron capturas
-de la ventana, paleta, renombrado y doble panel a dos anchos. Se corrigieron
-el recorte de Actions y los nombres que aparecían como puntos suspensivos.
+Con la cabecera de 88 px pasaron formato, Clippy con advertencias como
+errores, 15 pruebas de interfaz, compilación release y `window_probe`
+con la posición nueva de Actions. Se revisaron capturas de lista, cuadrícula,
+paleta y doble panel, incluido el ancho mínimo. Una comprobación de píxeles
+detectó las 13 marcas blancas al seleccionar los 13 elementos de prueba.
+Queda comprobar la línea de 1 px con escalas de Windows del 125 % y 150 %.
 
 En la integración anterior pasaron formato y Clippy con advertencias como errores en
 ambos paquetes. Motor con 62 pruebas superadas y 5 ignoradas. Interfaz con

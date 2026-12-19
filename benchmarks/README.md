@@ -40,7 +40,10 @@ segundos. Cada columna muestra la mediana de las cinco cifras por tanda.
 | Paleta sin animaciones | 4,99 | 200,075 | 210,950 | 2,69 % |
 
 El ejemplo Rust [window_probe](../ui/examples/window_probe.rs) envía
-mensajes Win32 a una instancia con perfil temporal. Abre F6, busca por
+mensajes Win32 a una instancia con perfil temporal. Con la cabecera de
+88 px, pulsa **Actions** en (990, 64) dentro del área cliente de 1080 px
+de ancho al 100 % de escala. El punto anterior (990, 127) queda fuera
+del botón. Abre F6, busca por
 USN, sincroniza y comprueba contenido, directorio vacío y conflicto.
 Abre F2 y cancela. Para desplazar envía una muesca de rueda por muestra,
 alternando dirección entre tandas. En la paleta alterna abrir y cerrar
