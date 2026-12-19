@@ -6,6 +6,17 @@ en [benchmarks](benchmarks/README.md).
 
 ## Estado
 
+- Añadidas cuatro animaciones cortas en `ui/` bajo `self.motion`: entrada
+  de pestaña nueva (90 ms por ID único), línea activa de pestaña (80 ms),
+  pulso dorado al soltar en carpeta o pestaña destino (140 ms) y fundido
+  de 60 ms en el contorno de la fila enfocada con supresión automática si
+  el intervalo entre selecciones baja de 80 ms. Pasaron `cargo fmt`,
+  `clippy --all-targets -- -D warnings`, 19 pruebas de UI (incluida la
+  regresión de supresión en repetición rápida) y `window_probe` en release
+  ([window-motion.csv](benchmarks/2026-12-19/window-motion.csv)): reposo
+  en 0,00 % GPU 3D y desplazamiento equivalente con/sin animaciones
+  (11,121 vs 11,126 ms de mediana; 2,61 % vs 2,67 % GPU 3D).
+
 - Menú contextual oscuro en IraFiles sin cambiar la configuración de
   Windows. Se verificó el cambio de fondo claro a oscuro en capturas del
   menú nativo en Windows 11, compilación 26300. El modo de alto contraste

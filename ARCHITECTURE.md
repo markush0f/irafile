@@ -30,7 +30,13 @@ indicador de carga comparten esa altura. El lateral mide 192 px. La línea
 inferior de la pestaña activa y el contorno completo de las filas y celdas
 seleccionadas se superponen sin alterar sus dimensiones. Los indicadores
 de espera y arrastre aprovechan los fotogramas de las operaciones activas.
-La selección y el desplazamiento no inician animaciones por fila.
+Con animaciones activas (`self.motion`), las pestañas nuevas entran en
+90 ms por identificador único, la línea activa de pestaña aparece en 80 ms,
+soltar archivos muestra un pulso dorado de 140 ms sobre la carpeta o
+pestaña destino, y el contorno de la fila enfocada entra en 60 ms solo
+cuando el intervalo entre selecciones supera 80 ms (en repetición de
+teclado se omite). El desplazamiento y la selección múltiple no animan
+filas y la selección sigue sin invalidar las cachés de lateral y cabecera.
 
 La búsqueda recursiva usa Engine::track y update cada 450 ms mientras
 está abierta. Un cambio vuelve a escanear el árbol y reinicia la consulta.

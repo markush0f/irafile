@@ -25,7 +25,11 @@ pueden dibujar sus propios elementos.
 
 Las entradas de la paleta, los favoritos, la edición de ruta, el filtro,
 los detalles y la confirmación de copia de ruta
-duran 100 ms. La barra bajo la ruta aparece tras 180 ms de espera.
+duran 100 ms. Las pestañas nuevas entran en 90 ms, la línea activa de
+pestaña cambia en 80 ms, soltar archivos en una carpeta o pestaña muestra
+un pulso dorado de 140 ms y el contorno de selección hace un fundido de
+60 ms en cambios discretos (se omite al mantener pulsada una tecla).
+La barra bajo la ruta aparece tras 180 ms de espera.
 Al arrastrar, una línea ámbar anticipa la apertura de la carpeta. La barra
 de una copia verificada muestra su progreso y cambia de color al pausar.
 
