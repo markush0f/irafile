@@ -227,6 +227,8 @@ pub struct Engine {
 pub enum FolderOrder {
     Name,
     Size,
+    Extension,
+    Modified,
 }
 
 impl Engine {
@@ -239,8 +241,30 @@ impl Engine {
         order: FolderOrder,
         descending: bool,
     ) -> io::Result<Task<Vec<usize>>> {
-        self.searches.submit(move |cancel| {
+        self.folder_view(folder, text, order, descending, true)
+    }
+
+    /// Like filter_folder, optionally excluding hidden entries. Metadata is
+    /// requested only for modification times and hidden-file filtering.
+    pub fn folder_view(
+        &self,
+        folder: Arc<Folder>,
+        text: String,
+        order: FolderOrder,
+        descending: bool,
+        show_hidden: bool,
+    ) -> io::Result<Task<Vec<usize>>> {
+        let lane = if !show_hidden || order == FolderOrder::Modified {
+            self.lane(folder.root(), Location::Local)
+        } else {
+            &self.searches
+        };
+        lane.submit(move |cancel| {
             let entries = folder.entries();
+            let mut dates = Vec::new();
+            if order == FolderOrder::Modified {
+                dates.resize(entries.len(), None);
+            }
             let needle = text.as_bytes();
             let mut ids = Vec::new();
             for (id, entry) in entries.iter().enumerate() {
@@ -254,15 +278,38 @@ impl Engine {
                             .any(|part| part.eq_ignore_ascii_case(needle))
                     })
                 {
+                    if !show_hidden || order == FolderOrder::Modified {
+                        let meta = entry.path.symlink_metadata()?;
+                        #[cfg(windows)]
+                        let hidden =
+                            std::os::windows::fs::MetadataExt::file_attributes(&meta) & 2 != 0;
+                        #[cfg(not(windows))]
+                        let hidden = entry
+                            .path
+                            .file_name()
+                            .is_some_and(|s| s.as_encoded_bytes().starts_with(b"."));
+                        if hidden && !show_hidden {
+                            continue;
+                        }
+                        if order == FolderOrder::Modified {
+                            dates[id] = Some(meta.modified()?);
+                        }
+                    }
                     ids.push(id);
                 }
             }
-            if order == FolderOrder::Size || descending {
+            if order != FolderOrder::Name || descending {
                 ids.sort_unstable_by(|&a, &b| {
                     let left = &entries[a];
                     let right = &entries[b];
                     let cmp = match order {
                         FolderOrder::Name => a.cmp(&b),
+                        FolderOrder::Modified => dates[a].cmp(&dates[b]).then(a.cmp(&b)),
+                        FolderOrder::Extension => left
+                            .path
+                            .extension()
+                            .cmp(&right.path.extension())
+                            .then(a.cmp(&b)),
                         FolderOrder::Size => left.bytes.cmp(&right.bytes).then(a.cmp(&b)),
                     };
                     left.kind
@@ -323,7 +370,18 @@ impl Engine {
         query: crate::Query<'_>,
         limit: usize,
     ) -> io::Result<Task<Vec<PathBuf>>> {
-        self.search_job(index, query, None, limit)
+        self.search_page(index, query, 0, limit)
+    }
+
+    /// Return a bounded page in snapshot order. Skipped hits do not allocate paths.
+    pub fn search_page(
+        &self,
+        index: Arc<Index>,
+        query: crate::Query<'_>,
+        offset: usize,
+        limit: usize,
+    ) -> io::Result<Task<Vec<PathBuf>>> {
+        self.search_job(index, query, None, offset, limit)
     }
 
     /// Run a bounded wildcard query on the search worker. Cancelled scans
@@ -336,7 +394,13 @@ impl Engine {
         fold_ascii: bool,
         limit: usize,
     ) -> io::Result<Task<Vec<PathBuf>>> {
-        self.search_job(index, query, Some((pattern.to_owned(), fold_ascii)), limit)
+        self.search_job(
+            index,
+            query,
+            Some((pattern.to_owned(), fold_ascii)),
+            0,
+            limit,
+        )
     }
 
     fn search_job(
@@ -344,6 +408,7 @@ impl Engine {
         index: Arc<Index>,
         query: crate::Query<'_>,
         pattern: Option<(String, bool)>,
+        offset: usize,
         limit: usize,
     ) -> io::Result<Task<Vec<PathBuf>>> {
         let name = query.name.map(ToOwned::to_owned);
@@ -369,6 +434,7 @@ impl Engine {
                     .collect(),
                 None => index
                     .search_until(query, cancelled)
+                    .skip(offset)
                     .take(limit)
                     .map(|h| h.path())
                     .collect(),
@@ -452,6 +518,32 @@ impl Engine {
             &self.background
         }
     }
+
+    /// Open a previously saved snapshot only. It can be stale. Never rebuild on failure.
+    #[cfg(windows)]
+    pub fn saved_index(&self, root: PathBuf, cache: PathBuf) -> io::Result<Task<Arc<Index>>> {
+        self.index_lane(&root, Location::Local).submit(move |flag| {
+            Index::load_until(&root, &cache, || flag.load(Ordering::Acquire)).map(Arc::new)
+        })
+    }
+
+    /// Rebuild the dedicated snapshot outside the selected tree on the index worker.
+    #[cfg(windows)]
+    pub fn save_index(&self, root: PathBuf, cache: PathBuf) -> io::Result<Task<Arc<Index>>> {
+        self.index_lane(&root, Location::Local).submit(move |flag| {
+            let parent = cache.parent().ok_or(io::ErrorKind::InvalidInput)?;
+            let tree = std::fs::canonicalize(&root)?;
+            if std::fs::canonicalize(parent)?.starts_with(tree) {
+                return Err(io::Error::other(
+                    "Choose a folder outside the index cache's ancestors",
+                ));
+            }
+            let index = Index::build_until(&root, || flag.load(Ordering::Acquire))?;
+            index.save_until(&cache, || flag.load(Ordering::Acquire))?;
+            Ok(Arc::new(index))
+        })
+    }
+
     /// Load a trusted snapshot or rebuild when missing or damaged. A loaded snapshot
     /// can be stale. Use refresh for a current scan and keep the cache outside the tree.
     pub fn index(

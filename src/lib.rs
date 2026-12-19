@@ -8,6 +8,8 @@ pub use watch::{TrackedIndex, Watch};
 mod index;
 pub use engine::{Action, Engine, Folder, FolderOrder, Location, Task, actions};
 #[cfg(windows)]
+pub mod insights;
+#[cfg(windows)]
 pub mod operations;
 #[cfg(windows)]
 mod preview;

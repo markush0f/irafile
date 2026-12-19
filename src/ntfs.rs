@@ -43,7 +43,7 @@ pub struct Page<T> {
 }
 
 /// A read-only local volume. Access may require elevation.
-pub struct Volume(File);
+pub struct Volume(File, u32);
 
 /// File identity and last journal sequence within a single NTFS volume.
 /// Hard links share this identity. It cannot prove a path still exists.
@@ -56,6 +56,10 @@ pub struct FileStamp {
 /// Read a single NTFS stamp without opening the volume. The file is opened
 /// synchronously and the final reparse point is never followed.
 pub fn file_stamp(path: &std::path::Path) -> io::Result<FileStamp> {
+    stamp_handle(path).map(|(stamp, _)| stamp)
+}
+
+pub(crate) fn stamp_handle(path: &std::path::Path) -> io::Result<(FileStamp, File)> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
@@ -91,10 +95,13 @@ pub fn file_stamp(path: &std::path::Path) -> io::Result<FileStamp> {
     if u16::from_le_bytes(field(data, 4)?) != 2 {
         return Err(io::ErrorKind::Unsupported.into());
     }
-    Ok(FileStamp {
-        reference: u64::from_le_bytes(field(data, 8)?),
-        usn: i64::from_le_bytes(field(data, 24)?),
-    })
+    Ok((
+        FileStamp {
+            reference: u64::from_le_bytes(field(data, 8)?),
+            usn: i64::from_le_bytes(field(data, 24)?),
+        },
+        file,
+    ))
 }
 
 fn invalid() -> io::Error {
@@ -108,6 +115,10 @@ fn field<const N: usize>(data: &[u8], pos: usize) -> io::Result<[u8; N]> {
 }
 
 fn parse(data: &[u8]) -> io::Result<Page<u64>> {
+    parse_page(data, false)
+}
+
+fn parse_page(data: &[u8], redacted: bool) -> io::Result<Page<u64>> {
     let next = u64::from_le_bytes(field(data, 0)?);
     let mut rest = &data[8..];
     let mut records = Vec::new();
@@ -122,7 +133,11 @@ fn parse(data: &[u8]) -> io::Result<Page<u64>> {
         }
         let len = u16::from_le_bytes(field(row, 56)?) as usize;
         let offset = u16::from_le_bytes(field(row, 58)?) as usize;
-        if offset < 60 || !offset.is_multiple_of(2) || len == 0 || !len.is_multiple_of(2) {
+        if (offset < 60 && !(redacted && len == 0 && offset == 0))
+            || !offset.is_multiple_of(2)
+            || (len == 0 && !redacted)
+            || !len.is_multiple_of(2)
+        {
             return Err(invalid());
         }
         let units: Vec<_> = row
@@ -160,8 +175,24 @@ impl Volume {
         if !drive.is_ascii_alphabetic() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        File::open(format!(r"\\.\{drive}:")).map(Self)
+        File::open(format!(r"\\.\{drive}:")).map(|f| Self(f, FSCTL_READ_USN_JOURNAL))
     }
+    /// Open with zero desired access for the unprivileged journal API.
+    /// Returned names can be redacted. Only references are used for invalidation.
+    pub fn journal(drive: char) -> io::Result<Self> {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::System::Ioctl::FSCTL_READ_UNPRIVILEGED_USN_JOURNAL;
+        if !drive.is_ascii_alphabetic() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+        let file = File::options()
+            .access_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(format!(r"{drive}:\"))?;
+        Ok(Self(file, FSCTL_READ_UNPRIVILEGED_USN_JOURNAL))
+    }
+
     fn request(&self, code: u32, input: &[u8], capacity: usize) -> io::Result<Vec<u8>> {
         let mut out = vec![0u8; capacity];
         let mut returned = 0;
@@ -212,7 +243,10 @@ impl Volume {
         input[..8].copy_from_slice(&cursor.next.to_le_bytes());
         input[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
         input[32..].copy_from_slice(&cursor.journal.to_le_bytes());
-        let page = parse(&self.request(FSCTL_READ_USN_JOURNAL, &input, 65536)?)?;
+        let page = parse_page(
+            &self.request(self.1, &input, 65536)?,
+            self.1 != FSCTL_READ_USN_JOURNAL,
+        )?;
         let next = i64::try_from(page.next).map_err(|_| invalid())?;
         if next < cursor.next || (next == cursor.next && !page.records.is_empty()) {
             return Err(invalid());
@@ -273,6 +307,14 @@ mod tests {
         for n in (0..72).filter(|n| *n != 8) {
             assert!(parse(&buf[..n]).is_err());
         }
+        let mut hidden = buf;
+        hidden[64..].fill(0);
+        assert!(parse(&hidden).is_err());
+        assert!(
+            parse_page(&hidden, true).unwrap().records[0]
+                .name
+                .is_empty()
+        );
         buf[66] = 64;
         assert!(parse(&buf).is_err());
         buf[12] = 3;

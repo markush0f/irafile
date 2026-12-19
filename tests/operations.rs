@@ -136,3 +136,110 @@ fn rename_move_recover_and_delete_without_replacement() -> io::Result<()> {
     assert!(delete(&dst).is_err());
     Ok(())
 }
+
+#[test]
+fn create_only_accepts_new_leaf_names() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    for name in [
+        "", ".", "..", "aux.txt", "COM1", "a:b", r"..\b", "a/b", "tail.", "x ",
+    ] {
+        assert!(create(&dir.0, OsStr::new(name), false).is_err());
+    }
+    let folder = create(&dir.0, OsStr::new("資料"), true)?;
+    let file = create(&folder, OsStr::new("test.txt"), false)?;
+    fs::write(&file, b"keep")?;
+    assert!(create(&folder, OsStr::new("test.txt"), false).is_err());
+    assert_eq!(fs::read(file)?, b"keep");
+    Ok(())
+}
+
+#[test]
+fn guarded_move_rejects_replaced_source_and_occupied_destination() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let src = dir.0.join("original");
+    let dst = dir.0.join("moved");
+    fs::write(&src, b"one")?;
+    let id = identity(&src)?;
+    move_if_unchanged(&src, &dst, id)?;
+    fs::write(&src, b"two")?;
+    assert!(move_if_unchanged(&src, &dir.0.join("third"), id).is_err());
+    assert!(move_if_unchanged(&dst, &src, id).is_err());
+    assert_eq!(fs::read(src)?, b"two");
+    assert_eq!(fs::read(dst)?, b"one");
+    Ok(())
+}
+
+#[test]
+fn cancel_during_second_pass_removes_staging_file() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let src = dir.0.join("original");
+    let dst = dir.0.join("copy");
+    fs::write(&src, vec![7; 300_000])?;
+    let error = copy_with_progress(&src, &dst, |phase, done, total| {
+        phase == CopyPhase::Verify && done > 0 && done < total
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+    assert_eq!(fs::read_dir(&dir.0)?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn resume_verifies_partial_before_appending() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let src = dir.0.join("src");
+    let dst = dir.0.join("dst");
+    let data = vec![3; 700_000];
+    fs::write(&src, &data)?;
+    let mut saved = None;
+    let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = copy_resumable(
+            &src,
+            &dst,
+            None,
+            |r| {
+                saved = Some(r.clone());
+                Ok(())
+            },
+            |_, n, _| {
+                assert!(n == 0, "simulate interruption");
+                false
+            },
+        );
+    }));
+    assert!(interrupted.is_err());
+    let saved = saved.unwrap();
+    let prefix = fs::metadata(&saved.path)?.len();
+    assert_eq!(prefix, 262144);
+    assert!(!dst.exists());
+    fs::write(&src, vec![4; 700_000])?;
+    assert!(
+        copy_resumable(
+            &src,
+            &dst,
+            Some(&saved),
+            |_| unreachable!(),
+            |_, _, _| false
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read(&saved.path)?, data[..prefix as usize]);
+    fs::write(&src, &data)?;
+    let mut first = None;
+    copy_resumable(
+        &src,
+        &dst,
+        Some(&saved),
+        |_| unreachable!(),
+        |phase, n, _| {
+            if phase == CopyPhase::Copy {
+                first.get_or_insert(n);
+            }
+            false
+        },
+    )?;
+    assert_eq!(first, Some(prefix));
+    assert_eq!(fs::read(dst)?, data);
+    assert!(!saved.path.exists());
+    Ok(())
+}

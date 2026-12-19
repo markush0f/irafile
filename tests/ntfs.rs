@@ -75,3 +75,48 @@ fn journal_and_mft_match_owned_fixture() -> io::Result<()> {
     assert_eq!(irafiles::Index::build(dir.path())?.len(), 2);
     Ok(())
 }
+
+#[test]
+#[ignore = "Requires read access to the local USN journal. Writes only in a unique temporary directory."]
+fn incremental_tree_keeps_clean_branch_and_updates_aliases() -> io::Result<()> {
+    use std::{sync::Arc, time::Duration};
+    let wait = Duration::from_secs(10);
+    let engine = Arc::new(irafiles::Engine::new(1 << 20, wait)?);
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    for branch in ["left", "right", "clean"] {
+        fs::create_dir(root.join(branch))?;
+    }
+    fs::write(root.join("clean/stable"), b"keep")?;
+    fs::write(root.join("left/item"), b"a")?;
+    fs::hard_link(root.join("left/item"), root.join("right/alias"))?;
+    let tree = engine.track_usn(root.to_owned())?.wait(wait)?;
+    assert!(tree.using_usn(), "USN unavailable");
+    fs::write(root.join("left/item"), b"updated")?;
+    let tree = engine.update(tree)?.wait(wait)?;
+    assert!(tree.using_usn());
+    assert_eq!(tree.reused_branches(), 1);
+    let query = irafiles::Query {
+        min_bytes: Some(7),
+        ..Default::default()
+    };
+    assert_eq!(tree.snapshot().search(query).count(), 2);
+    fs::rename(root.join("left/item"), root.join("right/renamed"))?;
+    fs::remove_file(root.join("right/alias"))?;
+    fs::create_dir(root.join("left/new"))?;
+    fs::write(root.join("left/new/file"), b"new")?;
+    let tree = engine.update(tree)?.wait(wait)?;
+    let paths = |idx: &irafiles::Index| {
+        let mut v: Vec<_> = idx
+            .search(Default::default())
+            .map(|hit| (hit.path(), hit.bytes()))
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(
+        paths(&tree.snapshot()),
+        paths(&irafiles::Index::build(root)?)
+    );
+    Ok(())
+}

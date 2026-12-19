@@ -220,6 +220,54 @@ impl Branches<'_> {
 impl Index {
     /// Only called on complete snapshots produced by scan_tree, never on a disk cache.
     #[cfg(windows)]
+    pub(crate) fn identify_branches(
+        &mut self,
+        clean: &std::collections::HashSet<std::ffi::OsString>,
+        refs: &mut std::collections::HashMap<std::ffi::OsString, std::collections::HashSet<u64>>,
+        cancelled: impl Fn() -> bool,
+    ) -> io::Result<()> {
+        refs.retain(|name, _| clean.contains(name));
+        for id in 0..self.rows.len() {
+            if cancelled() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let path = Hit {
+                index: self,
+                id: id as u32,
+            }
+            .path();
+            let top = path
+                .strip_prefix(&self.root)
+                .unwrap()
+                .iter()
+                .next()
+                .unwrap();
+            let row = &mut self.rows[id];
+            // The empty name denotes root-level files. Never reuse that group.
+            let top = if row.parent == ROOT && row.kind != Kind::Directory {
+                std::ffi::OsStr::new("")
+            } else {
+                top
+            };
+            if clean.contains(top) {
+                continue;
+            }
+            let (stamp, file) = crate::ntfs::stamp_handle(&path)?;
+            refs.entry(top.to_owned())
+                .or_default()
+                .insert(stamp.reference);
+            // NTFS directory entries can report stale sizes for hard-link aliases.
+            if row.kind == Kind::File {
+                let meta = file.metadata()?;
+                row.size = meta.len();
+                row.modified = meta.modified()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Only called on complete snapshots produced by scan_tree, never on a disk cache.
+    #[cfg(windows)]
     pub(crate) fn refresh_branches(
         &self,
         clean: &std::collections::HashSet<std::ffi::OsString>,

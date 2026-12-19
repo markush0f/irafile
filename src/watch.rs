@@ -5,6 +5,8 @@ use std::{collections::HashSet, ffi::OsString};
 
 /// A watched tree. Retain the last snapshot for queries while an update runs.
 pub struct TrackedIndex {
+    journal: Option<Journal>,
+    reused: usize,
     partitioned: bool,
     branches: Option<BranchWatches>,
     watch: Watch,
@@ -13,6 +15,16 @@ pub struct TrackedIndex {
 }
 
 impl TrackedIndex {
+    /// True while the journal cursor is usable. False after a fallback.
+    pub fn using_usn(&self) -> bool {
+        self.journal.is_some()
+    }
+
+    /// Top-level branches retained on the last completed update.
+    pub fn reused_branches(&self) -> usize {
+        self.reused
+    }
+
     /// Number of top-level subtrees monitored separately. Zero means full refresh.
     pub fn watched_branches(&self) -> usize {
         self.branches.as_ref().map_or(0, |b| b.children.len())
@@ -67,7 +79,7 @@ impl Engine {
         root: PathBuf,
         location: Location,
     ) -> io::Result<Task<TrackedIndex>> {
-        self.start_tracking(root, location, false)
+        self.start_tracking(root, location, false, false)
     }
 
     /// Opt in for stable local trees without hard links across branches.
@@ -78,7 +90,13 @@ impl Engine {
         root: PathBuf,
         location: Location,
     ) -> io::Result<Task<TrackedIndex>> {
-        self.start_tracking(root, location, true)
+        self.start_tracking(root, location, true, false)
+    }
+
+    /// Try NTFS journal tracking on a local drive. Initial identification opens
+    /// each entry. Unsupported volumes and lost cursors fall back to full scans.
+    pub fn track_usn(self: &Arc<Self>, root: PathBuf) -> io::Result<Task<TrackedIndex>> {
+        self.start_tracking(root, Location::Local, false, true)
     }
 
     fn start_tracking(
@@ -86,6 +104,7 @@ impl Engine {
         root: PathBuf,
         location: Location,
         partitioned: bool,
+        usn: bool,
     ) -> io::Result<Task<TrackedIndex>> {
         if !root.is_absolute() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -98,12 +117,30 @@ impl Engine {
             } else {
                 None
             };
-            let snapshot = Arc::new(Index::build_until(root, || flag.load(Ordering::Relaxed))?);
+            let cancelled = || flag.load(Ordering::Relaxed);
+            let mut journal = if usn && !crate::engine::remote(&root, location) {
+                Journal::open(&root).ok()
+            } else {
+                None
+            };
+            let mut snapshot = Index::build_until(root, cancelled)?;
+            if let Some(j) = &mut journal
+                && snapshot
+                    .identify_branches(&HashSet::new(), &mut j.refs, cancelled)
+                    .is_err()
+            {
+                journal = None;
+            }
+            if cancelled() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
             Ok(TrackedIndex {
+                journal,
+                reused: 0,
                 partitioned,
                 branches,
                 watch,
-                snapshot,
+                snapshot: Arc::new(snapshot),
                 location,
             })
         })
@@ -115,8 +152,40 @@ impl Engine {
         let engine = self.clone();
         self.index_lane(tree.snapshot.root(), tree.location)
             .submit(move |flag| {
-                if engine.poll_changes(&mut tree.watch)? {
-                    let cancelled = || flag.load(Ordering::Relaxed);
+                let notified = engine.poll_changes(&mut tree.watch)?;
+                let cancelled = || flag.load(Ordering::Relaxed);
+                if let Some(mut journal) = tree.journal.take() {
+                    match journal.changed(cancelled) {
+                        Ok(None) if !notified => {
+                            tree.journal = Some(journal);
+                            return Ok(tree);
+                        }
+                        Ok(clean) => {
+                            let clean = clean.unwrap_or_default();
+                            let mut next = if clean.is_empty() {
+                                Index::build_until(tree.snapshot.root(), cancelled)?
+                            } else {
+                                tree.snapshot.refresh_branches(&clean, cancelled)?
+                            };
+                            tree.reused = clean.len();
+                            if next
+                                .identify_branches(&clean, &mut journal.refs, cancelled)
+                                .is_ok()
+                            {
+                                tree.journal = Some(journal);
+                            }
+                            if cancelled() {
+                                return Err(io::ErrorKind::Interrupted.into());
+                            }
+                            tree.snapshot = Arc::new(next);
+                        }
+                        Err(_) => {
+                            tree.reused = 0;
+                            tree.snapshot =
+                                Arc::new(Index::build_until(tree.snapshot.root(), cancelled)?);
+                        }
+                    }
+                } else if notified {
                     let clean = match tree.branches.as_mut().map(BranchWatches::clean) {
                         Some(Ok(clean)) => clean,
                         Some(Err(_)) => {
@@ -143,7 +212,81 @@ impl Engine {
             tree.snapshot.root().to_owned(),
             tree.location,
             tree.partitioned,
+            tree.journal.is_some(),
         )
+    }
+}
+
+// Keep file references per top-level branch, including every hard-link alias.
+// Journal names never become paths. Only directory scans supply new entries.
+struct Journal {
+    volume: crate::ntfs::Volume,
+    cursor: crate::ntfs::Cursor,
+    root: u64,
+    refs: std::collections::HashMap<OsString, HashSet<u64>>,
+}
+
+impl Journal {
+    fn open(root: &std::path::Path) -> io::Result<Self> {
+        use std::path::{Component, Prefix};
+        let canonical = std::fs::canonicalize(root)?;
+        let Some(Component::Prefix(prefix)) = canonical.components().next() else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        let (Prefix::Disk(drive) | Prefix::VerbatimDisk(drive)) = prefix.kind() else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        let volume = crate::ntfs::Volume::journal(drive as char)?;
+        let cursor = volume.checkpoint()?;
+        Ok(Self {
+            volume,
+            cursor,
+            root: crate::ntfs::file_stamp(root)?.reference,
+            refs: Default::default(),
+        })
+    }
+
+    fn changed(&mut self, cancelled: impl Fn() -> bool) -> io::Result<Option<HashSet<OsString>>> {
+        let end = self.volume.checkpoint()?;
+        if end.journal != self.cursor.journal || end.next < self.cursor.next {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        if end == self.cursor {
+            return Ok(None);
+        }
+        let mut ids = HashSet::new();
+        let mut root_changed = false;
+        // Bound time and memory after long suspensions or high volume churn.
+        for _ in 0..64 {
+            if cancelled() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let page = self.volume.changes(self.cursor)?;
+            if page.next.next <= self.cursor.next {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            for row in page.records {
+                root_changed |= row.parent == self.root || row.file == self.root;
+                ids.insert(row.file);
+                ids.insert(row.parent);
+            }
+            self.cursor = page.next;
+            if self.cursor.next >= end.next {
+                let mut relevant = root_changed;
+                let clean: HashSet<_> = self
+                    .refs
+                    .iter()
+                    .filter(|(name, refs)| {
+                        let changed = !refs.is_disjoint(&ids);
+                        relevant |= changed;
+                        !name.is_empty() && !changed
+                    })
+                    .map(|(name, _)| name.clone())
+                    .collect();
+                return Ok(relevant.then_some(clean));
+            }
+        }
+        Err(io::ErrorKind::InvalidData.into())
     }
 }
 
@@ -238,5 +381,51 @@ impl Watch {
                 _ => Err(io::Error::last_os_error()),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "Requires the unprivileged USN reader on NTFS"]
+    fn stale_journal_rebuilds_without_a_notification() -> io::Result<()> {
+        let wait = std::time::Duration::from_secs(10);
+        let engine = Arc::new(Engine::new(1 << 20, wait)?);
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        std::fs::create_dir(root.join("branch"))?;
+        for replaced in [true, false] {
+            let mut tree = engine.track_usn(root.to_owned())?.wait(wait)?;
+            let old = tree.snapshot();
+            let cursor = &mut tree.journal.as_mut().expect("USN unavailable").cursor;
+            // Inject an old journal incarnation or a cursor outside the retained range.
+            if replaced {
+                cursor.journal ^= 1;
+            } else {
+                cursor.next = -1;
+            }
+            std::fs::write(
+                root.join(if replaced {
+                    "branch/first"
+                } else {
+                    "branch/second"
+                }),
+                b"new",
+            )?;
+            tree.watch = Watch::register(root.to_owned(), true)?;
+            let updated = engine.update(tree)?.wait(wait)?;
+            assert!(!updated.using_usn());
+            assert_eq!(updated.reused_branches(), 0);
+            let fresh = Index::build(root)?;
+            let names = |idx: &Index| {
+                idx.search(Default::default())
+                    .map(|hit| hit.path())
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
+            assert_eq!(names(&updated.snapshot()), names(&fresh));
+            assert_eq!(old.len() + 1, fresh.len());
+        }
+        Ok(())
     }
 }

@@ -224,6 +224,19 @@ Solo lee registros V2. Un salto de diario exige reconstruir. Las referencias
 no representan todas las rutas de enlaces duros ni acreditan permisos.
 Por ello el índice normal sigue recorriendo directorios.
 
+Engine::track_usn abre la raíz de la unidad sin acceso de lectura de datos
+y usa FSCTL_READ_UNPRIVILEGED_USN_JOURNAL. Admite nombres omitidos en este
+modo. Lee el cursor antes del escaneo y mantiene conjuntos de referencias
+por rama, incluyendo enlaces duros. Obtiene tamaños por identificador para
+evitar metadatos de directorio antiguos. El cursor vive solo en memoria
+junto al volumen abierto. Cada actualización comprueba el diario y la
+notificación del árbol. Las referencias de archivo y padre invalidan las
+ramas correspondientes. El índice vuelve a enumerar la raíz y las ramas
+afectadas. Una señal sin registros relevantes fuerza un escaneo completo.
+Ante saltos, error de formato o más de 64 páginas pendientes se reconstruye
+y abandona la vía USN. La identificación inicial abre cada entrada y el
+refresco aún recorre filas en memoria. No modifica la instantánea guardada.
+
 `ntfs::file_stamp` consulta la referencia y el último USN de un archivo
 o directorio mediante [FSCTL_READ_FILE_USN_DATA](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_file_usn_data).
 Abre el objeto con permiso de lectura de atributos y evita seguir el último
@@ -250,6 +263,12 @@ de flujos alternativos. No hay escrituras desde la interfaz de consola.
   inspección. Si el callback de cancelación provoca un pánico con
   desenrollado de pila, el guardián intenta limpiar solo su identificador.
   Se excluye el propio nombre de destino al elegir el temporal.
+- `copy_resumable` guarda la identidad de origen y temporal antes de copiar
+  y conserva el temporal tras fallo de E/S. En el reintento abre el temporal
+  sin compartir ni seguir enlaces, exige una sola referencia, valida la
+  identidad y compara el prefijo antes de escribir. No garantiza persistencia
+  del último bloque tras pérdida de alimentación. La cancelación elimina
+  el temporal activo. La verificación final cubre todo el archivo.
 - `move_entry` y `rename` operan en el mismo volumen. Para poder recuperar
   una entrada, moverla a una carpeta propia y restaurarla con otro movimiento.
 - `delete` es permanente para archivos y carpetas vacías. Nunca es recursivo.

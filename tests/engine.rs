@@ -250,3 +250,74 @@ fn image_thumbnail_round_trip() -> io::Result<()> {
     assert!(Arc::ptr_eq(&first, &next));
     Ok(())
 }
+
+#[test]
+#[cfg(windows)]
+fn view_filters_hidden_entries_and_orders_metadata() -> io::Result<()> {
+    use irafiles::FolderOrder::{Extension, Modified};
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::SystemTime;
+    let dir = TestDir::new()?;
+    let a = fs::File::create(dir.0.join("a.zip"))?;
+    let b = fs::File::create(dir.0.join("b.rs"))?;
+    a.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(86400))?;
+    b.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(3600))?;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .attributes(2)
+        .open(dir.0.join("c.txt"))?;
+    let engine = Engine::new(1 << 20, WAIT)?;
+    let folder = engine.open(dir.0.clone(), Location::Local)?.wait(WAIT)?;
+    for order in [Modified, Extension] {
+        let ids = engine
+            .folder_view(folder.clone(), String::new(), order, false, false)?
+            .wait(WAIT)?;
+        assert_eq!(ids, [1, 0]);
+    }
+    assert_eq!(
+        engine
+            .filter_folder(folder, String::new(), Extension, false)?
+            .wait(WAIT)?,
+        [1, 2, 0]
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn saved_pages_require_matching_root_and_explicit_refresh() -> io::Result<()> {
+    let dir = TestDir::new()?;
+    let root = dir.0.join("tree");
+    fs::create_dir(&root)?;
+    let cache = dir.0.join("snapshot");
+    let engine = Engine::new(1 << 20, WAIT)?;
+    assert!(
+        engine
+            .save_index(root.clone(), root.join("bad"))?
+            .wait(WAIT)
+            .is_err()
+    );
+    for name in ["one", "two", "three"] {
+        fs::write(root.join(name), b"")?;
+    }
+    let index = engine.save_index(root.clone(), cache.clone())?.wait(WAIT)?;
+    let all = engine.search(index, Query::default(), 3)?.wait(WAIT)?;
+    fs::write(root.join("four"), b"")?;
+    let saved = engine
+        .saved_index(root.clone(), cache.clone())?
+        .wait(WAIT)?;
+    assert_eq!(saved.len(), 3);
+    let next = engine
+        .search_page(saved, Query::default(), 2, 2)?
+        .wait(WAIT)?;
+    assert_eq!(next, all[2..]);
+    assert!(
+        engine
+            .saved_index(dir.0.clone(), cache.clone())?
+            .wait(WAIT)
+            .is_err()
+    );
+    assert_eq!(engine.save_index(root, cache)?.wait(WAIT)?.len(), 4);
+    Ok(())
+}

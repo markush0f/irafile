@@ -68,7 +68,7 @@ las mediciones antes y después, incluidas las regresiones.
 Las fases 2 a 4 cuentan con índice por raíz o volumen, consulta
 progresiva, avisos de directorio y reconciliación por sondeo. Se probaron árboles conocidos,
 enlaces duros, ciclos por unión NTFS, permisos y recuperación tras pérdida
-de eventos. MFT y USN quedan como alternativas sin medición directa.
+de eventos. Queda medir MFT y comparar el coste del modo USN con el escaneo completo.
 El motor no necesita leer el volumen en bruto.
 
 La fase 5 implementa copias verificadas del flujo principal, movimientos
@@ -98,7 +98,7 @@ Los [resultados](benchmarks/README.md) incluyen regresiones y alcance.
 | Fase | Entregado | Comprobación pendiente |
 |---|---|---|
 | 7 | Índice por bloques, CRC incremental y publicación por temporal con cancelación | Simular corte de corriente y medir lectura en frío |
-| 8 | Avisos, actualización selectiva por ramas, USN por archivo y lector de diario V2 | Validar rotación real y reconciliación incremental por identificador |
+| 8 | Avisos, actualización selectiva por ramas, USN V2 con invalidación por referencia y prueba real sin elevación | Validar rotación real y medir alta frecuencia de cambios |
 | 9 | Enumeración opcional de MFT por páginas | Medir en volumen de pruebas con permisos y enlaces duros antes de integrarla |
 | 10 | Prefijos binarios, comodines y filtros cancelables en segundo plano | Comparar búsquedas equivalentes con Windows Search |
 | 11 | Nombres compactados, cachés limitadas y memoria residente medida con 32 vistas | Medir árboles con rutas largas y carpetas distintas |
