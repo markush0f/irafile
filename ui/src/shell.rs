@@ -14,6 +14,8 @@ pub enum Command {
     Cut,
     Paste,
     Menu(isize),
+    ExtendedMenu(isize),
+    BackgroundMenu(isize),
     Properties,
     OpenWith,
     Drag,
@@ -21,6 +23,20 @@ pub enum Command {
     Delete,
     Duplicate,
     Transfer,
+    Move,
+}
+
+/// True when two absolute paths share the same Windows drive letter or UNC share.
+pub fn same_volume(a: &Path, b: &Path) -> bool {
+    use std::path::Component;
+    let prefix = |p: &Path| match p.components().next() {
+        Some(Component::Prefix(pr)) => Some(pr.as_os_str().to_string_lossy().to_ascii_lowercase()),
+        _ => None,
+    };
+    match (prefix(a), prefix(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
 }
 
 pub fn sequence() -> u32 {
@@ -70,11 +86,13 @@ fn invoke(cmd: Command, paths: &[PathBuf], target: &Path) -> Result<()> {
     // synchronous call. The popup owner is borrowed, the HMENU is ours.
     unsafe {
         let owner = match cmd {
-            Menu(handle) => windows::Win32::Foundation::HWND(handle as *mut _),
+            Menu(handle) | ExtendedMenu(handle) | BackgroundMenu(handle) => {
+                windows::Win32::Foundation::HWND(handle as *mut _)
+            }
             _ => GetForegroundWindow(),
         };
         match cmd {
-            Transfer | Duplicate | Trash | Delete => {
+            Transfer | Move | Duplicate | Trash | Delete => {
                 let op: IFileOperation =
                     CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
                 let flags = match cmd {
@@ -84,7 +102,7 @@ fn invoke(cmd: Command, paths: &[PathBuf], target: &Path) -> Result<()> {
                     _ => FOFX_ADDUNDORECORD,
                 };
                 op.SetOperationFlags(flags)?;
-                let dest = if matches!(cmd, Transfer | Duplicate) {
+                let dest = if matches!(cmd, Transfer | Move | Duplicate) {
                     Some(item(target)?)
                 } else {
                     None
@@ -92,7 +110,11 @@ fn invoke(cmd: Command, paths: &[PathBuf], target: &Path) -> Result<()> {
                 for path in paths {
                     let src = item(path)?;
                     if let Some(dest) = &dest {
-                        op.CopyItem(&src, dest, PCWSTR::null(), None)?;
+                        if cmd == Move {
+                            op.MoveItem(&src, dest, PCWSTR::null(), None)?;
+                        } else {
+                            op.CopyItem(&src, dest, PCWSTR::null(), None)?;
+                        }
                     } else {
                         op.DeleteItem(&src, None)?;
                     }
@@ -119,23 +141,34 @@ fn invoke(cmd: Command, paths: &[PathBuf], target: &Path) -> Result<()> {
             Drag | Properties => {
                 let data: IDataObject = selection(paths)?.BindToHandler(None, &BHID_DataObject)?;
                 if cmd == Drag {
-                    SHDoDragDrop(Some(owner), &data, None, DROPEFFECT_COPY).map(|_| ())
+                    SHDoDragDrop(
+                        Some(owner),
+                        &data,
+                        None,
+                        DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK,
+                    )
+                    .map(|_| ())
                 } else {
                     SHMultiFileProperties(&data, 0)
                 }
             }
-            Menu(_) | Copy | Cut | Paste => {
-                let menu: IContextMenu = if cmd == Paste {
-                    item(target)?.BindToHandler(None, &BHID_SFUIObject)?
+            Menu(_) | ExtendedMenu(_) | BackgroundMenu(_) | Copy | Cut | Paste => {
+                let menu: IContextMenu = if matches!(cmd, Paste | BackgroundMenu(_)) {
+                    let folder: IShellFolder = item(target)?.BindToHandler(None, &BHID_SFObject)?;
+                    folder.CreateViewObject(owner)?
                 } else {
                     selection(paths)?.BindToHandler(None, &BHID_SFUIObject)?
                 };
                 let mut pos = Default::default();
                 GetCursorPos(&mut pos)?;
                 let popup = CreatePopupMenu()?;
+                let flags = if matches!(cmd, ExtendedMenu(_)) {
+                    CMF_NORMAL | CMF_EXTENDEDVERBS
+                } else {
+                    CMF_NORMAL
+                };
                 let result = (|| {
-                    menu.QueryContextMenu(popup, 0, 1, 0x7fff, CMF_NORMAL)
-                        .ok()?;
+                    menu.QueryContextMenu(popup, 0, 1, 0x7fff, flags).ok()?;
                     let verb = match cmd {
                         Copy => s!("copy"),
                         Cut => s!("cut"),
@@ -206,5 +239,7 @@ mod tests {
                 b"sample"
             );
         }
+        assert!(same_volume(Path::new(r"C:\a\b.txt"), Path::new(r"c:\x\y")));
+        assert!(!same_volume(Path::new(r"C:\a\b.txt"), Path::new(r"D:\x\y")));
     }
 }

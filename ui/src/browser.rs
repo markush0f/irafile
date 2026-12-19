@@ -12,6 +12,23 @@ pub enum Layout {
     List,
     Grid,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum GroupBy {
+    #[default]
+    None,
+    Name,
+    Modified,
+    Type,
+    Size,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DisplayRow {
+    Header(String, usize),
+    Entry(usize),
+}
+
 #[derive(Clone)]
 pub struct View {
     pub layout: Layout,
@@ -20,8 +37,13 @@ pub struct View {
     pub hidden: bool,
     pub sort: Sort,
     pub descending: bool,
-    pub widths: [u16; 2],
+    /// Column widths: [Type, Size, Date Modified, Date Created].
+    pub widths: [u16; 4],
     pub reversed: bool,
+    pub show_modified: bool,
+    pub show_created: bool,
+    pub group_by: GroupBy,
+    pub grid_columns: usize,
 }
 impl Default for View {
     fn default() -> Self {
@@ -32,8 +54,12 @@ impl Default for View {
             hidden: true,
             sort: Sort::Name,
             descending: false,
-            widths: [120, 94],
+            widths: [120, 94, 138, 138],
             reversed: false,
+            show_modified: true,
+            show_created: false,
+            group_by: GroupBy::None,
+            grid_columns: 3,
         }
     }
 }
@@ -270,10 +296,46 @@ impl Tab {
     }
     pub fn columns(&self) -> usize {
         if self.view.layout == Layout::Grid {
-            3
+            self.view.grid_columns.max(1)
         } else {
             1
         }
+    }
+
+    pub fn update_grid_columns(&mut self, avail_width: f32) {
+        if self.view.layout == Layout::Grid {
+            let tile = (self.view.icon as f32 + 96.).max(120.);
+            self.view.grid_columns = ((avail_width - 40.) / tile).floor().clamp(2., 8.) as usize;
+        }
+    }
+
+    /// Build virtualizable grouped rows when GroupBy is active.
+    pub fn display_rows(&self) -> Option<Vec<DisplayRow>> {
+        if self.view.group_by == GroupBy::None || self.view.layout == Layout::Grid {
+            return None;
+        }
+        let now = std::time::SystemTime::now();
+        let mut buckets: Vec<(String, Vec<usize>)> = Vec::new();
+        for i in 0..self.len() {
+            let Some(entry) = self.entry(i) else {
+                continue;
+            };
+            let key = group_key(entry, self.view.group_by, now);
+            if let Some((_, list)) = buckets.iter_mut().find(|(k, _)| k == &key) {
+                list.push(i);
+            } else {
+                buckets.push((key, vec![i]));
+            }
+        }
+        let mut out = Vec::with_capacity(self.len() + buckets.len());
+        for (title, items) in buckets {
+            let count = items.len();
+            out.push(DisplayRow::Header(title, count));
+            for i in items {
+                out.push(DisplayRow::Entry(i));
+            }
+        }
+        Some(out)
     }
 
     pub fn poll(&mut self, engine: &Engine) {
@@ -378,6 +440,66 @@ pub fn file_type(entry: &Entry) -> String {
     }
 }
 
+pub fn format_time(time: Option<std::time::SystemTime>) -> String {
+    let Some(time) = time else {
+        return "—".into();
+    };
+    let Ok(dur) = time.duration_since(std::time::UNIX_EPOCH) else {
+        return "—".into();
+    };
+    let secs = dur.as_secs();
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let (year, month, day) = civil_from_days(days);
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (y + i64::from(m <= 2), m as u32, d as u32)
+}
+
+fn group_key(entry: &Entry, group: GroupBy, now: std::time::SystemTime) -> String {
+    match group {
+        GroupBy::None => String::new(),
+        GroupBy::Name => {
+            let name = label(&entry.path);
+            match name.chars().next() {
+                Some(c) if c.is_ascii_alphabetic() => c.to_ascii_uppercase().to_string(),
+                Some(c) if c.is_ascii_digit() => "0–9".into(),
+                _ => "#".into(),
+            }
+        }
+        GroupBy::Type => file_type(entry),
+        GroupBy::Size => match entry.bytes {
+            None => "Folders".into(),
+            Some(0) => "Empty (0 B)".into(),
+            Some(b) if b < 16 * 1024 => "Tiny (< 16 KB)".into(),
+            Some(b) if b < 1024 * 1024 => "Small (< 1 MB)".into(),
+            Some(b) if b < 128 * 1024 * 1024 => "Medium (< 128 MB)".into(),
+            Some(_) => "Large (128 MB+)".into(),
+        },
+        GroupBy::Modified => match entry.modified.and_then(|t| now.duration_since(t).ok()) {
+            None => "Unknown date".into(),
+            Some(d) if d.as_secs() < 86_400 => "Today".into(),
+            Some(d) if d.as_secs() < 2 * 86_400 => "Yesterday".into(),
+            Some(d) if d.as_secs() < 7 * 86_400 => "Earlier this week".into(),
+            Some(d) if d.as_secs() < 30 * 86_400 => "Earlier this month".into(),
+            Some(_) => "Older".into(),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,6 +540,16 @@ mod tests {
         tab.refresh(&engine);
         settle(&mut tab, &engine);
         assert_eq!(tab.paths(), selected);
+        tab.view.group_by = GroupBy::Type;
+        let rows = tab.display_rows().unwrap();
+        assert!(
+            rows.iter()
+                .any(|r| matches!(r, DisplayRow::Header(t, 1) if t == "Folder"))
+        );
+        tab.view.layout = Layout::Grid;
+        tab.update_grid_columns(900.);
+        assert!(tab.columns() >= 4);
+        assert_eq!(format_time(Some(std::time::UNIX_EPOCH)), "1970-01-01 00:00");
         tab.view.sort = Sort::Extension;
         tab.refilter(&engine);
         settle(&mut tab, &engine);

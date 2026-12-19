@@ -82,11 +82,22 @@ impl Explorer {
     }
 
     pub fn start_rectangle(&mut self, pane: usize, pos: Point<Pixels>, cx: &mut Context<Self>) {
-        let bounds = self.tabs[pane].scroll.0.borrow().base_handle.bounds();
-        // Begin in either empty gutter so dragging a row still transfers it.
+        let state = self.tabs[pane].scroll.0.borrow();
+        let bounds = state.base_handle.bounds();
+        let content_bottom = state
+            .last_item_size
+            .map(|size| {
+                let rows = self.tabs[pane]
+                    .len()
+                    .div_ceil(self.tabs[pane].columns().max(1));
+                bounds.top() + size.item.height * (rows as f32) + state.base_handle.offset().y
+            })
+            .unwrap_or(bounds.bottom());
+        drop(state);
+        // Begin in either empty gutter or empty space below the last item.
         if pos.y >= bounds.top()
             && pos.y < bounds.bottom()
-            && (pos.x < bounds.left() || pos.x > bounds.right())
+            && (pos.x < bounds.left() || pos.x > bounds.right() || pos.y > content_bottom)
         {
             self.switch(pane, cx);
             self.marquee = Some((pane, pos, pos));

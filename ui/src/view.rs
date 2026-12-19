@@ -1,5 +1,5 @@
-use super::{Action, Command, Edit, Explorer, Layout, Place, Sort, preview::Preview};
-use crate::browser::{bytes, file_type, label};
+use super::{Action, Command, Edit, Explorer, Layout, Sort, Theme, preview::Preview, sidebar};
+use crate::browser::{self, bytes, file_type, label};
 use gpui::{prelude::*, *};
 use irafiles::Kind;
 use std::path::PathBuf;
@@ -28,11 +28,21 @@ fn destination<T: InteractiveElement>(el: T, path: PathBuf, cx: &mut Context<Exp
         if paths.iter().any(|p| target.starts_with(p)) {
             return;
         }
-        this.action(Action::DropFiles(paths, target.clone()), w, cx);
+        let m = w.modifiers();
+        this.action(
+            Action::DropFiles(paths, target.clone(), m.control, m.shift),
+            w,
+            cx,
+        );
     }))
     .on_drop(cx.listener(move |this, d: &ExternalPaths, w, cx| {
         cx.stop_propagation();
-        this.action(Action::DropFiles(d.paths().to_vec(), path.clone()), w, cx);
+        let m = w.modifiers();
+        this.action(
+            Action::DropFiles(d.paths().to_vec(), path.clone(), m.control, m.shift),
+            w,
+            cx,
+        );
     }))
 }
 
@@ -243,25 +253,474 @@ fn tool(
         .child(icon(glyph, if enabled { INK } else { 0x595c6a }, 14.))
 }
 
-fn heading(text: &'static str) -> Div {
-    div()
-        .mt(px(24.))
-        .mb(px(9.))
-        .px(px(12.))
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(rgb(MUTED))
-        .child(text)
+struct SidebarColors {
+    bg: u32,
+    border: u32,
+    hover: u32,
+    active_bg: u32,
+    accent: u32,
+    guide: u32,
+    bar_track: u32,
+    ink: u32,
+    muted: u32,
+}
+
+fn sidebar_colors(theme: Theme) -> SidebarColors {
+    match theme {
+        Theme::Black => SidebarColors {
+            bg: 0x070709,
+            border: 0x1a1a1f,
+            hover: 0x131318,
+            active_bg: 0x191920,
+            accent: 0xb6acff,
+            guide: 0x222229,
+            bar_track: 0x202028,
+            ink: 0xe8e8ed,
+            muted: 0x868692,
+        },
+        Theme::Dark => SidebarColors {
+            bg: 0x1c1c20,
+            border: 0x2c2c33,
+            hover: 0x26262c,
+            active_bg: 0x2e2e36,
+            accent: 0xb6acff,
+            guide: 0x35353f,
+            bar_track: 0x32323c,
+            ink: 0xf0f0f4,
+            muted: 0x9898a6,
+        },
+        Theme::Light => SidebarColors {
+            bg: 0xebebef,
+            border: 0xd5d5dc,
+            hover: 0xe0e0e7,
+            active_bg: 0xd8d8e2,
+            accent: 0x4f46e5,
+            guide: 0xc8c8d2,
+            bar_track: 0xd0d0da,
+            ink: 0x18181c,
+            muted: 0x5c5c68,
+        },
+    }
+}
+
+struct SidebarRow {
+    path: PathBuf,
+    title: String,
+    glyph: &'static str,
+    tint: u32,
+    depth: usize,
+    expandable: bool,
+    unpin: bool,
+    capacity: Option<(u64, u64)>,
+}
+
+fn sb_button(
+    id: impl Into<ElementId>,
+    action: Action,
+    hover_bg: u32,
+    cx: &mut Context<Explorer>,
+) -> Stateful<Div> {
+    row()
+        .id(id)
+        .hover(move |s| s.bg(rgb(hover_bg)))
+        .justify_center()
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _, window, cx| this.action(action.clone(), window, cx)))
 }
 
 impl Explorer {
-    fn places(&self, places: &[Place], group: &'static str, cx: &mut Context<Self>) -> Div {
-        div()
+    fn section_header(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        section: sidebar::Section,
+        c: &SidebarColors,
+        extra: Option<(&'static str, &'static str, Action)>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let collapsed = self.sidebar.is_collapsed(section);
+        let mut bar = row()
+            .mt(px(12.))
+            .mb(px(3.))
+            .px(px(6.))
+            .h(px(24.))
+            .gap(px(4.));
+        bar = bar.child(
+            sb_button(id, Action::ToggleSection(section), c.hover, cx)
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .justify_start()
+                .gap(px(5.))
+                .px(px(4.))
+                .rounded(px(5.))
+                .child(icon(
+                    if collapsed { "\u{e76c}" } else { "\u{e70d}" },
+                    c.muted,
+                    8.,
+                ))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(c.muted))
+                        .truncate()
+                        .child(title),
+                ),
+        );
+        if let Some((btn_id, glyph, action)) = extra {
+            bar = bar.child(
+                sb_button(btn_id, action, c.hover, cx)
+                    .size(px(22.))
+                    .rounded(px(5.))
+                    .child(icon(glyph, c.muted, 11.)),
+            );
+        }
+        bar
+    }
+
+    fn sidebar_item_row(
+        &self,
+        nid: &mut usize,
+        item: SidebarRow,
+        c: &SidebarColors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let SidebarRow {
+            path,
+            title,
+            glyph,
+            tint,
+            depth,
+            expandable,
+            unpin,
+            capacity,
+        } = item;
+        let id = *nid;
+        *nid += 1;
+        let active = self.edit != Edit::ThisPc && self.tab().root == path;
+        let expanded = expandable && self.sidebar.is_expanded(&path);
+        let loading = expandable && self.sidebar.is_loading(&path);
+        let path_click = path.clone();
+        let path_mid = path.clone();
+        let path_ctx = path.clone();
+        let path_toggle = path.clone();
+        let path_drop = path.clone();
+        let path_unpin = path;
+
+        let indent = (depth as f32) * 14.;
+        let height = if capacity.is_some() { 44. } else { 29. };
+        let mut line = row()
+            .id(("sb-row", id))
+            .relative()
+            .w_full()
+            .h(px(height))
+            .pl(px(6. + indent))
+            .pr(px(6.))
+            .gap(px(4.))
+            .rounded(px(6.))
+            .cursor_pointer()
+            .when(active, |s| s.bg(rgb(c.active_bg)))
+            .when(!active, |s| s.hover(|h| h.bg(rgb(c.hover))))
+            .on_click(cx.listener(move |this, _, w, cx| {
+                this.action(Action::Visit(path_click.clone()), w, cx);
+            }))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _, w, cx| {
+                    cx.stop_propagation();
+                    this.action(Action::Tab(path_mid.clone()), w, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, w, cx| {
+                    cx.stop_propagation();
+                    if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(w)
+                        && let raw_window_handle::RawWindowHandle::Win32(owner) = handle.as_raw()
+                    {
+                        this.action(
+                            Action::ContextMenuPath(owner.hwnd.get(), path_ctx.clone()),
+                            w,
+                            cx,
+                        );
+                    }
+                }),
+            );
+
+        // Draw crisp vertical tree guide lines for nested levels.
+        for level in 0..depth {
+            line = line.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(14. + (level as f32) * 14.))
+                    .w(px(1.))
+                    .bg(rgb(c.guide)),
+            );
+        }
+
+        // Sleek left accent pill for the active directory.
+        if active {
+            line = line.child(
+                div()
+                    .absolute()
+                    .left(px(2.))
+                    .top(px(6.))
+                    .bottom(px(6.))
+                    .w(px(2.5))
+                    .rounded(px(2.))
+                    .bg(rgb(c.accent)),
+            );
+        }
+
+        // Tree chevron (toggles children without navigating away).
+        if expandable {
+            let chevron = if loading {
+                "\u{e895}"
+            } else if expanded {
+                "\u{e70d}"
+            } else {
+                "\u{e76c}"
+            };
+            line = line.child(
+                div()
+                    .id(("sb-exp", id))
+                    .size(px(18.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.))
+                    .hover(|s| s.bg(rgb(c.border)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        cx.stop_propagation();
+                        this.action(Action::ToggleTree(path_toggle.clone()), w, cx);
+                    }))
+                    .child(icon(chevron, if loading { c.accent } else { c.muted }, 8.5)),
+            );
+        } else {
+            line = line.child(div().w(px(6.)).flex_shrink_0());
+        }
+
+        // Folder / drive icon.
+        line = line.child(
+            row()
+                .justify_center()
+                .size(px(20.))
+                .flex_shrink_0()
+                .child(icon(glyph, tint, 14.)),
+        );
+
+        // Label (plus free space + capacity bar for drives).
+        if let Some((free, total)) = capacity {
+            let used_ratio =
+                ((total.saturating_sub(free)) as f32 / total.max(1) as f32).clamp(0., 1.);
+            let bar_color = if used_ratio > 0.9 { 0xf5898a } else { 0x62c6e8 };
+            line = line.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.))
+                    .child(
+                        row()
+                            .gap(px(4.))
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(12.5))
+                                    .text_color(rgb(c.ink))
+                                    .when(active, |s| s.font_weight(FontWeight::SEMIBOLD))
+                                    .truncate()
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(rgb(c.muted))
+                                    .flex_shrink_0()
+                                    .child(bytes(Some(free))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(2.5))
+                            .rounded(px(2.))
+                            .bg(rgb(c.bar_track))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded(px(2.))
+                                    .w(relative(used_ratio))
+                                    .bg(rgb(bar_color)),
+                            ),
+                    ),
+            );
+        } else {
+            line = line.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.5))
+                    .text_color(rgb(c.ink))
+                    .when(active, |s| s.font_weight(FontWeight::SEMIBOLD))
+                    .truncate()
+                    .child(title),
+            );
+        }
+
+        if unpin {
+            line = line.child(
+                div()
+                    .id(("sb-unpin", id))
+                    .size(px(18.))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.))
+                    .hover(|s| s.bg(rgb(c.border)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        cx.stop_propagation();
+                        this.action(Action::UnpinFavorite(path_unpin.clone()), w, cx);
+                    }))
+                    .child(icon("\u{e711}", c.muted, 8.5)),
+            );
+        }
+
+        destination(line, path_drop, cx)
+    }
+
+    fn sidebar_branch(
+        &self,
+        nid: &mut usize,
+        root: &std::path::Path,
+        c: &SidebarColors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut items: Vec<AnyElement> = Vec::new();
+        if !self.sidebar.is_expanded(root) {
+            return items;
+        }
+        if let Some(err) = self.sidebar.root_error(root) {
+            items.push(
+                div()
+                    .pl(px(34.))
+                    .py(px(2.))
+                    .text_size(px(11.))
+                    .text_color(rgb(0xf5898a))
+                    .truncate()
+                    .child(err.to_owned())
+                    .into_any_element(),
+            );
+            return items;
+        }
+        let rows = self.sidebar.descendants(root);
+        if rows.is_empty() && !self.sidebar.is_loading(root) {
+            items.push(
+                div()
+                    .pl(px(34.))
+                    .py(px(2.))
+                    .text_size(px(11.))
+                    .text_color(rgb(c.muted))
+                    .child("No subfolders")
+                    .into_any_element(),
+            );
+            return items;
+        }
+        for node in rows {
+            let folder_tint = if node.expanded { 0xffcf77 } else { GOLD };
+            let name = label(&node.path);
+            let row_el = self.sidebar_item_row(
+                nid,
+                SidebarRow {
+                    path: node.path.clone(),
+                    title: name,
+                    glyph: FOLDER,
+                    tint: folder_tint,
+                    depth: node.depth,
+                    expandable: true,
+                    unpin: false,
+                    capacity: None,
+                },
+                c,
+                cx,
+            );
+            items.push(row_el.into_any_element());
+            if let Some(err) = node.error {
+                items.push(
+                    div()
+                        .pl(px(28. + (node.depth as f32) * 14.))
+                        .py(px(2.))
+                        .text_size(px(11.))
+                        .text_color(rgb(0xf5898a))
+                        .truncate()
+                        .child(err)
+                        .into_any_element(),
+                );
+            }
+            if node.overflow > 0 {
+                items.push(
+                    div()
+                        .pl(px(28. + (node.depth as f32) * 14.))
+                        .py(px(2.))
+                        .text_size(px(11.))
+                        .text_color(rgb(c.muted))
+                        .child(format!("… {} more folders", node.overflow))
+                        .into_any_element(),
+                );
+            }
+        }
+        let root_overflow = self.sidebar.root_overflow(root);
+        if root_overflow > 0 {
+            items.push(
+                div()
+                    .pl(px(34.))
+                    .py(px(2.))
+                    .text_size(px(11.))
+                    .text_color(rgb(c.muted))
+                    .child(format!("… {root_overflow} more folders"))
+                    .into_any_element(),
+            );
+        }
+        items
+    }
+
+    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+        let c = sidebar_colors(self.theme);
+        let mut nid = 0usize;
+        let is_fav = self.favorites.iter().any(|p| p.path == self.tab().root);
+
+        let mut list = div()
+            .id("side-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(6.))
+            .pb(px(10.))
             .flex()
             .flex_col()
-            .gap(px(3.))
-            .children(places.iter().enumerate().map(|(i, place)| {
-                let active = self.tab().root == place.path;
+            .gap(px(1.));
+
+        // 1. QUICK ACCESS (Pinned Windows folders, each expandable as a tree)
+        list = list.child(self.section_header(
+            "sec-quick",
+            "QUICK ACCESS",
+            sidebar::Section::QuickAccess,
+            &c,
+            None,
+            cx,
+        ));
+        if !self.sidebar.is_collapsed(sidebar::Section::QuickAccess) {
+            for place in &self.pins {
                 let tint = match place.glyph {
                     "\u{e80f}" => VIOLET,
                     "\u{e7f4}" => 0x77bdff,
@@ -270,82 +729,207 @@ impl Explorer {
                     "\u{eb9f}" => 0xef91c3,
                     "\u{e8d6}" => 0xc69cff,
                     "\u{e714}" => 0xff937c,
-                    "\u{e734}" => GOLD,
                     _ => 0x78d6ed,
                 };
-                button((group, i), Action::Visit(place.path.clone()), cx)
-                    .justify_start()
-                    .gap(px(12.))
-                    .px(px(13.))
-                    .h(px(36.))
-                    .when(active, |s| {
-                        s.font_weight(FontWeight::SEMIBOLD)
-                            .child(selection_outline())
-                    })
-                    .child(
-                        row()
-                            .justify_center()
-                            .size(px(26.))
-                            .flex_shrink_0()
-                            .child(icon(place.glyph, tint, 15.)),
-                    )
-                    .child(div().truncate().child(place.title.clone()))
-            }))
-    }
+                list = list.child(self.sidebar_item_row(
+                    &mut nid,
+                    SidebarRow {
+                        path: place.path.clone(),
+                        title: place.title.clone(),
+                        glyph: place.glyph,
+                        tint,
+                        depth: 0,
+                        expandable: true,
+                        unpin: false,
+                        capacity: None,
+                    },
+                    &c,
+                    cx,
+                ));
+                list = list.children(self.sidebar_branch(&mut nid, &place.path, &c, cx));
+            }
+        }
 
-    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
-        div()
-            .w(px(192.))
-            .h_full()
+        // 2. FAVORITES (User-starred folders, expandable + quick unpin)
+        if !self.favorites.is_empty() {
+            list = list.child(self.section_header(
+                "sec-fav",
+                "FAVORITES",
+                sidebar::Section::Favorites,
+                &c,
+                None,
+                cx,
+            ));
+            if !self.sidebar.is_collapsed(sidebar::Section::Favorites) {
+                for fav in &self.favorites {
+                    list = list.child(self.sidebar_item_row(
+                        &mut nid,
+                        SidebarRow {
+                            path: fav.path.clone(),
+                            title: fav.title.clone(),
+                            glyph: "\u{e734}",
+                            tint: GOLD,
+                            depth: 0,
+                            expandable: true,
+                            unpin: true,
+                            capacity: None,
+                        },
+                        &c,
+                        cx,
+                    ));
+                    list = list.children(self.sidebar_branch(&mut nid, &fav.path, &c, cx));
+                }
+            }
+        }
+
+        // 3. THIS PC (Drives + full expandable filesystem tree)
+        list = list.child(self.section_header(
+            "sec-drives",
+            "THIS PC",
+            sidebar::Section::Drives,
+            &c,
+            Some(("sec-thispc", "\u{e7f4}", Action::ThisPc)),
+            cx,
+        ));
+        if !self.sidebar.is_collapsed(sidebar::Section::Drives) {
+            for drive in &self.drives {
+                let tint = match drive.glyph {
+                    "\u{e88e}" => GOLD,
+                    "\u{e969}" => VIOLET,
+                    _ => 0x62c6e8,
+                };
+                let cap = drive.free.zip(drive.total);
+                list = list.child(self.sidebar_item_row(
+                    &mut nid,
+                    SidebarRow {
+                        path: drive.path.clone(),
+                        title: drive.title.clone(),
+                        glyph: drive.glyph,
+                        tint,
+                        depth: 0,
+                        expandable: true,
+                        unpin: false,
+                        capacity: cap,
+                    },
+                    &c,
+                    cx,
+                ));
+                list = list.children(self.sidebar_branch(&mut nid, &drive.path, &c, cx));
+            }
+        }
+
+        // 4. RECENT (Recently visited folders not already in pins)
+        let recent_paths: Vec<PathBuf> = self
+            .sidebar
+            .recent
+            .iter()
+            .filter(|p| !self.pins.iter().any(|pin| &pin.path == *p))
+            .cloned()
+            .collect();
+        if !recent_paths.is_empty() {
+            list = list.child(self.section_header(
+                "sec-recent",
+                "RECENT",
+                sidebar::Section::Recent,
+                &c,
+                None,
+                cx,
+            ));
+            if !self.sidebar.is_collapsed(sidebar::Section::Recent) {
+                for path in recent_paths {
+                    let title = label(&path);
+                    list = list.child(self.sidebar_item_row(
+                        &mut nid,
+                        SidebarRow {
+                            path,
+                            title,
+                            glyph: "\u{e81c}",
+                            tint: c.muted,
+                            depth: 0,
+                            expandable: false,
+                            unpin: false,
+                            capacity: None,
+                        },
+                        &c,
+                        cx,
+                    ));
+                }
+            }
+        }
+
+        // Top compact sidebar header aligned with Tab bar (40px)
+        let top_bar = row()
+            .h(px(TAB_HEIGHT))
+            .px(px(12.))
+            .gap(px(2.))
             .flex_shrink_0()
-            .flex()
-            .flex_col()
+            .border_b_1()
+            .border_color(rgb(c.border))
             .child(
                 div()
-                    .id("side-scroll")
                     .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px(px(11.))
-                    // .child(heading("QUICK ACCESS").mt(px(20.)))
-                    .child(self.places(&self.pins, "pin", cx))
-                    .child(enter(
-                        self.places(&self.favorites, "favorites", cx),
-                        ("favorite-list", self.favorites.len()),
-                        self.motion && !self.favorites.is_empty(),
-                    ))
-                    .child(
-                        button("favorite", Action::Favorite, cx)
-                            .mt(px(8.))
-                            .h(px(31.))
-                            .w_full()
-                            .gap(px(7.))
-                            .child(icon("\u{e734}", GOLD, 13.))
-                            .text_color(rgb(MUTED))
-                            .child(
-                                if self.favorites.iter().any(|p| p.path == self.tab().root) {
-                                    "Remove favorite"
-                                } else {
-                                    "Add favorite"
-                                },
-                            ),
-                    )
-                    .child(heading("THIS PC"))
-                    .child(self.places(&self.drives, "drive", cx)),
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(c.muted))
+                    .child("EXPLORER"),
             )
             .child(
-                row()
-                    .mx(px(16.))
-                    .h(px(53.))
-                    .gap(px(10.))
-                    .child(icon("\u{e765}", MUTED, 15.))
-                    .child(
-                        div()
-                            .text_color(rgb(MUTED))
-                            .text_size(px(12.))
-                            .child("Ctrl + L   Go to path"),
-                    ),
+                sb_button("sb-locate", Action::RevealInTree, c.hover, cx)
+                    .size(px(24.))
+                    .rounded(px(5.))
+                    .child(icon("\u{e81d}", c.muted, 12.)),
             )
+            .child(
+                sb_button("sb-collapse", Action::CollapseTree, c.hover, cx)
+                    .size(px(24.))
+                    .rounded(px(5.))
+                    .child(icon("\u{f165}", c.muted, 12.)),
+            )
+            .child(
+                sb_button("sb-star", Action::Favorite, c.hover, cx)
+                    .size(px(24.))
+                    .rounded(px(5.))
+                    .child(icon("\u{e734}", if is_fav { GOLD } else { c.muted }, 12.)),
+            );
+
+        // Compact footer with Recycle Bin, This PC, and Hide sidebar
+        let footer = row()
+            .h(px(36.))
+            .px(px(8.))
+            .gap(px(4.))
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(rgb(c.border))
+            .child(
+                sb_button("recycle-bin-btn", Action::RecycleBin, c.hover, cx)
+                    .flex_1()
+                    .h(px(26.))
+                    .px(px(6.))
+                    .justify_start()
+                    .gap(px(7.))
+                    .rounded(px(5.))
+                    .text_size(px(12.))
+                    .text_color(rgb(c.muted))
+                    .child(icon("\u{e74d}", c.muted, 12.5))
+                    .child("Recycle Bin"),
+            )
+            .child(
+                sb_button("sb-hide", Action::ToggleSidebar, c.hover, cx)
+                    .size(px(26.))
+                    .rounded(px(5.))
+                    .child(icon("\u{e89f}", c.muted, 12.)),
+            );
+
+        div()
+            .size_full()
+            .bg(rgb(c.bg))
+            .border_r_1()
+            .border_color(rgb(c.border))
+            .flex()
+            .flex_col()
+            .child(top_bar)
+            .child(list)
+            .child(footer)
     }
 
     fn tabs(&self, cx: &mut Context<Self>) -> Div {
@@ -435,10 +1019,7 @@ impl Explorer {
             .overflow_hidden();
         if address {
             path = path.child(enter(
-                div()
-                    .truncate()
-                    .when(self.replace, |s| s.bg(rgb(0x444444)))
-                    .child(format!("{}│", self.address)),
+                self.address.render("Path", INK, MUTED, 0x3a3a3a),
                 "edit-location",
                 self.motion,
             ));
@@ -455,37 +1036,50 @@ impl Explorer {
                     .child(icon(FOLDER, VIOLET, 15.)),
             );
             for (i, p) in crumbs.into_iter().enumerate() {
-                path = path.child(icon("\u{e76c}", MUTED, 10.).mx(px(4.))).child(
-                    button(
-                        ("crumb", i),
-                        if p == t.root {
-                            Action::Address
-                        } else {
-                            Action::Visit(p.to_owned())
-                        },
+                path = path
+                    .child(icon("\u{e76c}", MUTED, 10.).mx(px(4.)))
+                    .child(destination(
+                        button(
+                            ("crumb", i),
+                            if p == t.root {
+                                Action::Address
+                            } else {
+                                Action::Visit(p.to_owned())
+                            },
+                            cx,
+                        )
+                        .h(px(27.))
+                        .px(px(5.))
+                        .min_w_0()
+                        .child(div().truncate().child(label(p))),
+                        p.to_owned(),
                         cx,
-                    )
-                    .h(px(27.))
-                    .px(px(5.))
-                    .min_w_0()
-                    .child(div().truncate().child(label(p))),
-                );
+                    ));
             }
             path = path.child(button("address", Action::Address, cx).flex_1().h_full());
         }
         let empty = t.query.is_empty();
-        let text = if !search && empty {
-            "Filter this folder".to_owned()
-        } else if search {
-            format!("{}│", t.query)
+        let search_view = if search {
+            self.filter_input
+                .render("Filter this folder", INK, MUTED, 0x3a3a3a)
         } else {
-            t.query.clone()
+            div()
+                .truncate()
+                .text_color(rgb(if empty { MUTED } else { INK }))
+                .child(if empty {
+                    "Filter this folder".to_owned()
+                } else {
+                    t.query.clone()
+                })
         };
         row()
             .px(px(16.))
             .h(px(TOOLBAR_HEIGHT))
             .flex_shrink_0()
             .gap(px(4.))
+            .when(!self.sidebar.visible, |s| {
+                s.child(tool("sb-show", "\u{e8a0}", Action::ToggleSidebar, true, cx))
+            })
             .child(tool(
                 "back",
                 "\u{e72b}",
@@ -529,13 +1123,7 @@ impl Explorer {
                                 "search-focus",
                                 self.motion && search,
                             ))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .when(search && self.replace, |s| s.bg(rgb(0x444444)))
-                                    .text_color(rgb(if empty && !search { MUTED } else { INK }))
-                                    .child(text),
-                            ),
+                            .child(search_view),
                     )
                     .when(empty && !search && !compact, |s| {
                         s.child(
@@ -677,7 +1265,8 @@ impl Explorer {
             }))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, _, w, cx| {
+                cx.listener(move |this, e: &MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
                     this.switch(pane, cx);
                     if !this.tab().marked.contains(&i) {
                         this.tabs[pane].select(i, false, false);
@@ -685,7 +1274,12 @@ impl Explorer {
                     if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(w)
                         && let raw_window_handle::RawWindowHandle::Win32(owner) = handle.as_raw()
                     {
-                        this.action(Action::Shell(Command::Menu(owner.hwnd.get())), w, cx);
+                        let cmd = if e.modifiers.shift {
+                            Command::ExtendedMenu(owner.hwnd.get())
+                        } else {
+                            Command::Menu(owner.hwnd.get())
+                        };
+                        this.action(Action::Shell(cmd), w, cx);
                     }
                 }),
             )
@@ -752,15 +1346,43 @@ impl Explorer {
         } else {
             cell = cell.child(icon(glyph, tint, size).when(cut, |s| s.opacity(0.36)));
         }
-        cell = cell.child(
+        let inline_rename = pane == self.active && self.edit == Edit::InlineRename(i);
+        cell = cell.child(if inline_rename {
+            div()
+                .when(!grid, |s| s.flex_1())
+                .min_w_0()
+                .px_1()
+                .bg(rgb(SURFACE))
+                .child(self.input.render("New name", INK, MUTED, 0x3a3a3a))
+        } else {
             div()
                 .when(!grid, |s| s.flex_1())
                 .when(selected, |s| s.font_weight(FontWeight::SEMIBOLD))
                 .when(cut, |s| s.opacity(0.45))
                 .truncate()
-                .child(name),
-        );
+                .child(name)
+        });
         if details {
+            if t.view.show_modified {
+                cell = cell.child(
+                    div()
+                        .w(px(t.view.widths[2] as f32))
+                        .text_size(px(12.))
+                        .truncate()
+                        .text_color(rgb(MUTED))
+                        .child(browser::format_time(entry.modified)),
+                );
+            }
+            if t.view.show_created {
+                cell = cell.child(
+                    div()
+                        .w(px(t.view.widths[3] as f32))
+                        .text_size(px(12.))
+                        .truncate()
+                        .text_color(rgb(MUTED))
+                        .child(browser::format_time(entry.created)),
+                );
+            }
             for col in order(t.view.reversed) {
                 cell = cell.child(
                     div()
@@ -832,21 +1454,59 @@ impl Explorer {
                     .child(sort_label("Name", Sort::Name)),
             );
             if details {
-                for i in order(t.view.reversed) {
-                    header = header.child(
-                        button(
-                            ("column", i),
-                            Action::Order([Sort::Extension, Sort::Size][i]),
-                            cx,
+                let col_resizer = |col_idx: usize, width: u16, cx: &mut Context<Self>| {
+                    div()
+                        .id(("resize-col", col_idx))
+                        .w(px(4.))
+                        .h(px(18.))
+                        .cursor_col_resize()
+                        .hover(|s| s.bg(rgb(0x404040)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.resizing_col =
+                                    Some((pane, col_idx, f32::from(e.position.x), width));
+                            }),
                         )
-                        .w(px(t.view.widths[i] as f32))
-                        .when(i == 0, |s| s.justify_start())
-                        .when(i == 1, |s| s.justify_end())
-                        .child(sort_label(
-                            ["Type", "Size"][i],
-                            [Sort::Extension, Sort::Size][i],
-                        )),
-                    );
+                };
+                if t.view.show_modified {
+                    header = header
+                        .child(
+                            button("col-modified", Action::Order(Sort::Modified), cx)
+                                .w(px(t.view.widths[2] as f32 - 4.))
+                                .justify_start()
+                                .child(sort_label("Date modified", Sort::Modified)),
+                        )
+                        .child(col_resizer(2, t.view.widths[2], cx));
+                }
+                if t.view.show_created {
+                    header = header
+                        .child(
+                            button("col-created", Action::Order(Sort::Created), cx)
+                                .w(px(t.view.widths[3] as f32 - 4.))
+                                .justify_start()
+                                .child(sort_label("Date created", Sort::Created)),
+                        )
+                        .child(col_resizer(3, t.view.widths[3], cx));
+                }
+                for i in order(t.view.reversed) {
+                    header = header
+                        .child(
+                            button(
+                                ("column", i),
+                                Action::Order([Sort::Extension, Sort::Size][i]),
+                                cx,
+                            )
+                            .w(px(t.view.widths[i] as f32 - 4.))
+                            .when(i == 0, |s| s.justify_start())
+                            .when(i == 1, |s| s.justify_end())
+                            .child(sort_label(
+                                ["Type", "Size"][i],
+                                [Sort::Extension, Sort::Size][i],
+                            )),
+                        )
+                        .child(col_resizer(i, t.view.widths[i], cx));
                 }
             }
         }
@@ -861,6 +1521,22 @@ impl Explorer {
                     MouseButton::Left,
                     cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                         this.start_rectangle(pane, e.position, cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, _, w, cx| {
+                        this.switch(pane, cx);
+                        if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(w)
+                            && let raw_window_handle::RawWindowHandle::Win32(owner) =
+                                handle.as_raw()
+                        {
+                            this.action(
+                                Action::Shell(Command::BackgroundMenu(owner.hwnd.get())),
+                                w,
+                                cx,
+                            );
+                        }
                     }),
                 )
                 .child(header),
@@ -906,6 +1582,46 @@ impl Explorer {
                         )
                     }),
             );
+        } else if let Some(grouped) = t.display_rows() {
+            let total = grouped.len();
+            content = content.child(
+                uniform_list(
+                    ("rows-grouped", pane),
+                    total,
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        let t = &this.tabs[pane];
+                        range
+                            .map(|idx| match &grouped[idx] {
+                                browser::DisplayRow::Header(title, n) => row()
+                                    .w_full()
+                                    .h(px(30.))
+                                    .px(px(12.))
+                                    .gap_2()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(MUTED))
+                                    .child(format!("{title} ({n})"))
+                                    .child(div().flex_1().h(px(1.)).bg(rgb(0x222222))),
+                                browser::DisplayRow::Entry(i) => {
+                                    if let Some(entry) = t.entry(*i) {
+                                        row()
+                                            .w_full()
+                                            .child(this.cell(pane, *i, entry, details, cx))
+                                    } else {
+                                        row().w_full()
+                                    }
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .track_scroll(t.scroll.clone())
+                .mx(px(20.))
+                .mt(px(5.))
+                .mb(px(8.))
+                .flex_1()
+                .min_h_0(),
+            );
         } else {
             content = content.child(
                 uniform_list(
@@ -943,6 +1659,17 @@ impl Explorer {
                 .min_h_0(),
             );
         }
+        let selected_bytes: u64 = t
+            .marked
+            .iter()
+            .filter_map(|&i| t.entry(i).and_then(|e| e.bytes))
+            .sum();
+        let selected_files = t
+            .marked
+            .iter()
+            .filter_map(|&i| t.entry(i))
+            .filter(|e| e.kind == Kind::File)
+            .count();
         let status = self
             .message
             .clone()
@@ -953,9 +1680,21 @@ impl Explorer {
                 } else if !self.jobs.is_empty() {
                     format!("{} active operations", self.jobs.len())
                 } else if t.marked.len() > 1 {
-                    format!("{} selected", t.marked.len())
+                    if selected_files > 0 {
+                        format!(
+                            "{} selected · {}",
+                            t.marked.len(),
+                            bytes(Some(selected_bytes))
+                        )
+                    } else {
+                        format!("{} selected", t.marked.len())
+                    }
                 } else if let Some(item) = t.selected.and_then(|i| t.entry(i)) {
-                    label(&item.path)
+                    if item.bytes.is_some() {
+                        format!("{} · {}", label(&item.path), bytes(item.bytes))
+                    } else {
+                        label(&item.path)
+                    }
                 } else if !t.query.is_empty() {
                     "Filtered".into()
                 } else {
@@ -1025,7 +1764,42 @@ impl Explorer {
                     .child(format!(
                         "{count} {}",
                         if count == 1 { "item" } else { "items" }
-                    )),
+                    ))
+                    .child(
+                        row()
+                            .gap(px(2.))
+                            .ml(px(6.))
+                            .child(
+                                button(("view-details", pane), Action::Layout(Layout::Details), cx)
+                                    .size(px(22.))
+                                    .when(t.view.layout == Layout::Details, |s| {
+                                        s.child(underline())
+                                    })
+                                    .child(icon(
+                                        "\u{e8fd}",
+                                        if t.view.layout == Layout::Details {
+                                            WHITE
+                                        } else {
+                                            MUTED
+                                        },
+                                        12.,
+                                    )),
+                            )
+                            .child(
+                                button(("view-grid", pane), Action::Layout(Layout::Grid), cx)
+                                    .size(px(22.))
+                                    .when(t.view.layout == Layout::Grid, |s| s.child(underline()))
+                                    .child(icon(
+                                        "\u{f0e2}",
+                                        if t.view.layout == Layout::Grid {
+                                            WHITE
+                                        } else {
+                                            MUTED
+                                        },
+                                        12.,
+                                    )),
+                            ),
+                    ),
             )
     }
 }
@@ -1059,9 +1833,31 @@ impl Render for Navigation {
 
 impl Render for Explorer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let searching = self.edit == Edit::Indexed && self.search.poll(&self.input, &self.engine);
+        let sb_width = if self.sidebar.visible {
+            self.sidebar.width
+        } else {
+            0.
+        };
+        let viewport_w = f32::from(window.viewport_size().width) - sb_width;
+        let pane_w = if self.side.is_some() {
+            viewport_w * 0.5
+        } else if self.preview.visible {
+            viewport_w * 0.58
+        } else {
+            viewport_w
+        };
+        self.tabs[self.active].update_grid_columns(pane_w);
+        if let Some(i) = self.side {
+            self.tabs[i].update_grid_columns(pane_w);
+        }
+        let searching =
+            self.edit == Edit::Indexed && self.search.poll(self.input.as_str(), &self.engine);
         let completing = self.poll_completion(cx);
         let dragging = self.drag_frame(window, cx);
+        let (tree_loading, tree_done) = self.sidebar.poll(self.tab().view.hidden);
+        if tree_done {
+            self.notify_rail(cx);
+        }
         self.tabs[self.active].poll(&self.engine);
         if let Some(i) = self.side {
             self.tabs[i].poll(&self.engine);
@@ -1079,6 +1875,7 @@ impl Render for Explorer {
         let waiting = searching
             || completing
             || previewing
+            || tree_loading
             || self.tab().busy()
             || self.side.is_some_and(|i| self.tabs[i].busy())
             || self.opening.is_some();
@@ -1094,10 +1891,38 @@ impl Render for Explorer {
         row()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| this.rectangle(e, cx)))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                if let Some((start_x, start_w)) = this.resizing_sidebar {
+                    if !e.dragging() {
+                        this.resizing_sidebar = None;
+                        return;
+                    }
+                    let delta = f32::from(e.position.x) - start_x;
+                    this.sidebar.width =
+                        (start_w + delta).clamp(sidebar::MIN_WIDTH, sidebar::MAX_WIDTH);
+                    this.notify_rail(cx);
+                    cx.notify();
+                    return;
+                }
+                if let Some((pane, col, start_x, start_w)) = this.resizing_col {
+                    if !e.dragging() {
+                        this.resizing_col = None;
+                        return;
+                    }
+                    let delta = f32::from(e.position.x) - start_x;
+                    if let Some(w) = this.tabs[pane].view.widths.get_mut(col) {
+                        *w = (start_w as f32 + delta).clamp(64., 280.) as u16;
+                        cx.notify();
+                    }
+                    return;
+                }
+                this.rectangle(e, cx);
+            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
+                    this.resizing_sidebar = None;
+                    this.resizing_col = None;
                     this.marquee = None;
                     cx.notify();
                 }),
@@ -1123,18 +1948,46 @@ impl Render for Explorer {
                 cx.listener(|this, _, w, cx| this.action(Action::Forward, w, cx)),
             )
             .size_full()
-            .bg(rgb(CANVAS))
+            .bg(rgb(self.theme.palette().0))
             .font_family("Segoe UI")
             .text_size(px(14.))
-            .text_color(rgb(INK))
-            .child(
-                AnyView::from(self.rail.clone()).cached(
-                    StyleRefinement::default()
-                        .w(px(192.))
+            .text_color(rgb(self.theme.palette().2))
+            .when(self.sidebar.visible, |s| {
+                let width = self.sidebar.width;
+                s.child(
+                    div()
+                        .relative()
+                        .w(px(width))
                         .h_full()
-                        .flex_shrink_0(),
-                ),
-            )
+                        .flex_shrink_0()
+                        .child(
+                            AnyView::from(self.rail.clone()).cached(
+                                StyleRefinement::default()
+                                    .w(px(width))
+                                    .h_full()
+                                    .flex_shrink_0(),
+                            ),
+                        )
+                        .child(
+                            div()
+                                .id("resize-sidebar")
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .right(px(-2.))
+                                .w(px(5.))
+                                .cursor_col_resize()
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        this.resizing_sidebar =
+                                            Some((f32::from(e.position.x), this.sidebar.width));
+                                    }),
+                                ),
+                        ),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -1150,6 +2003,7 @@ impl Render for Explorer {
                                 .flex_shrink_0(),
                         ),
                     )
+                    .when(self.show_command_bar, |s| s.child(self.command_bar(cx)))
                     .when_some(
                         self.busy_since
                             .and_then(|start| activity_position(start.elapsed())),
@@ -1215,6 +2069,102 @@ impl Render for Explorer {
 }
 
 impl Explorer {
+    fn command_bar(&self, cx: &mut Context<Self>) -> Div {
+        let has_sel = !self.tab().marked.is_empty();
+        let (_, surface, ink, muted) = self.theme.palette();
+        let cmd_btn = |id: &'static str,
+                       glyph: &'static str,
+                       title: &'static str,
+                       action: Action,
+                       active: bool,
+                       cx: &mut Context<Self>| {
+            button(id, action, cx)
+                .h(px(28.))
+                .px(px(8.))
+                .gap(px(5.))
+                .text_size(px(12.))
+                .text_color(rgb(if active { ink } else { muted }))
+                .child(icon(glyph, if active { ink } else { muted }, 12.))
+                .child(title)
+        };
+        let next_layout = match self.tab().view.layout {
+            Layout::Details => Layout::Grid,
+            Layout::Grid => Layout::List,
+            Layout::List => Layout::Details,
+        };
+        row()
+            .h(px(36.))
+            .px(px(16.))
+            .gap(px(4.))
+            .flex_shrink_0()
+            .bg(rgb(surface))
+            .child(cmd_btn(
+                "cb-new",
+                "\u{e8f4}",
+                "New folder",
+                Action::Prompt(Edit::Create(true)),
+                true,
+                cx,
+            ))
+            .child(cmd_btn(
+                "cb-cut",
+                "\u{e8c6}",
+                "Cut",
+                Action::Shell(Command::Cut),
+                has_sel,
+                cx,
+            ))
+            .child(cmd_btn(
+                "cb-copy",
+                "\u{e8c8}",
+                "Copy",
+                Action::Shell(Command::Copy),
+                has_sel,
+                cx,
+            ))
+            .child(cmd_btn(
+                "cb-paste",
+                "\u{e77f}",
+                "Paste",
+                Action::Shell(Command::Paste),
+                true,
+                cx,
+            ))
+            .child(cmd_btn(
+                "cb-rename",
+                "\u{e8ac}",
+                "Rename",
+                Action::Prompt(Edit::Rename),
+                has_sel,
+                cx,
+            ))
+            .child(cmd_btn(
+                "cb-del",
+                "\u{e74d}",
+                "Delete",
+                Action::Prompt(Edit::Confirm(Command::Trash)),
+                has_sel,
+                cx,
+            ))
+            .child(div().flex_1())
+            .child(cmd_btn(
+                "cb-sort",
+                "\u{e8cb}",
+                "Sort",
+                Action::Order(self.tab().view.sort),
+                true,
+                cx,
+            ))
+            .child(cmd_btn(
+                "cb-view",
+                "\u{e8fd}",
+                "View",
+                Action::Layout(next_layout),
+                true,
+                cx,
+            ))
+    }
+
     fn preview_pane(&self, cx: &mut Context<Self>) -> Div {
         let path = self.preview.path.as_deref();
         let title = path.map(label).unwrap_or_else(|| "Preview".into());
@@ -1235,6 +2185,38 @@ impl Explorer {
                     .size(px(28.))
                     .child(icon("\u{e711}", MUTED, 12.)),
             );
+        let entry_meta = self
+            .tab()
+            .selected
+            .and_then(|i| self.tab().entry(i))
+            .filter(|e| Some(e.path.as_path()) == path)
+            .map(|e| {
+                let mut flags = Vec::new();
+                if e.attributes & 1 != 0 {
+                    flags.push("R");
+                }
+                if e.attributes & 2 != 0 {
+                    flags.push("H");
+                }
+                if e.attributes & 4 != 0 {
+                    flags.push("S");
+                }
+                if e.attributes & 32 != 0 {
+                    flags.push("A");
+                }
+                let attr = if flags.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", flags.join(""))
+                };
+                format!(
+                    "{} · {} · Modified {}{}",
+                    file_type(e),
+                    bytes(e.bytes),
+                    browser::format_time(e.modified),
+                    attr
+                )
+            });
         let panel = div()
             .flex()
             .flex_col()
@@ -1244,9 +2226,18 @@ impl Explorer {
             .px_4()
             .pb_3()
             .gap_2()
-            .bg(rgb(SURFACE))
+            .bg(rgb(self.theme.palette().1))
             .overflow_hidden()
-            .child(header);
+            .child(header)
+            .when_some(entry_meta, |s, meta| {
+                s.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(rgb(self.theme.palette().3))
+                        .truncate()
+                        .child(meta),
+                )
+            });
         if path.is_none() {
             return panel.child(
                 div()
@@ -1299,6 +2290,101 @@ impl Explorer {
 
     fn body(&self, cx: &mut Context<Self>) -> Div {
         let panel = div().flex().flex_col().flex_1().min_h_0().min_w_0();
+        if self.edit == Edit::ThisPc {
+            return panel.child(
+                div()
+                    .id("this-pc-view")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_6()
+                    .gap_5()
+                    .child(
+                        row()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_size(px(18.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("This PC"),
+                            )
+                            .child(
+                                row()
+                                    .gap_2()
+                                    .child(
+                                        button("thispc-recycle", Action::RecycleBin, cx)
+                                            .px_3()
+                                            .h(px(30.))
+                                            .bg(rgb(SURFACE))
+                                            .child("Recycle Bin"),
+                                    )
+                                    .child(
+                                        button("thispc-close", Action::Cancel, cx)
+                                            .px_3()
+                                            .h(px(30.))
+                                            .text_color(rgb(MUTED))
+                                            .child("Close   Esc"),
+                                    ),
+                            ),
+                    )
+                    .child(div().flex().flex_wrap().gap_3().children(
+                        self.drives.iter().enumerate().map(|(i, drive)| {
+                            let (free, total) = (drive.free.unwrap_or(0), drive.total.unwrap_or(0));
+                            let used_ratio = if total > 0 {
+                                ((total.saturating_sub(free)) as f32 / total as f32).clamp(0., 1.)
+                            } else {
+                                0.
+                            };
+                            let bar_color = if used_ratio > 0.9 { 0xf5898a } else { 0x78d6ed };
+                            button(("thispc-drive", i), Action::Visit(drive.path.clone()), cx)
+                                .w(px(250.))
+                                .h(px(74.))
+                                .p_3()
+                                .bg(rgb(SURFACE))
+                                .justify_start()
+                                .gap_3()
+                                .child(icon(drive.glyph, 0x78d6ed, 26.))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap(px(5.))
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .truncate()
+                                                .child(drive.title.clone()),
+                                        )
+                                        .child(
+                                            div().w_full().h(px(5.)).bg(rgb(0x262626)).child(
+                                                div()
+                                                    .h_full()
+                                                    .w(relative(used_ratio))
+                                                    .bg(rgb(bar_color)),
+                                            ),
+                                        )
+                                        .child(
+                                            div().text_size(px(11.)).text_color(rgb(MUTED)).child(
+                                                if total > 0 {
+                                                    format!(
+                                                        "{} free of {}",
+                                                        bytes(Some(free)),
+                                                        bytes(Some(total))
+                                                    )
+                                                } else {
+                                                    "Ready".into()
+                                                },
+                                            ),
+                                        ),
+                                )
+                        }),
+                    )),
+            );
+        }
         if let Some(report) = &self.report {
             return panel
                 .p_4()
@@ -1319,7 +2405,7 @@ impl Explorer {
             Edit::Indexed => (
                 "\u{e721}",
                 "Indexed search",
-                "Current folder and subfolders. 200 results per page.",
+                "Try ext:rs kind:file size:>1mb modified:today or *.png",
                 "Locate",
             ),
             Edit::Palette => ("\u{e945}", "Actions", "Type to filter actions", "Run"),
@@ -1416,14 +2502,7 @@ impl Explorer {
                         .px_3()
                         .bg(rgb(CANVAS))
                         .child(underline())
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .when(self.replace, |s| s.bg(rgb(0x444444)))
-                                .child(self.input.clone()),
-                        )
-                        .child(div().text_color(rgb(WHITE)).child("│")),
+                        .child(self.input.render(hint, INK, MUTED, 0x3a3a3a)),
                 )
             });
         let actions = row()
@@ -1500,7 +2579,7 @@ impl Explorer {
             )
         } else {
             let rename = (self.edit == Edit::Rename)
-                .then(|| super::files::naming(&self.input, self.targets.len() == 1));
+                .then(|| super::files::naming(self.input.as_str(), self.targets.len() == 1));
             dialog.when(!self.targets.is_empty(), |s| {
                 s.child(
                     div()

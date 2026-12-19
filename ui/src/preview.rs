@@ -131,6 +131,40 @@ impl Pane {
             Preview::Frames(std::thread::spawn(move || {
                 crate::media::render(&path, ext == "pdf").map_err(|e| e.to_string())
             }))
+        } else if ext == "zip" {
+            Preview::Reading(std::thread::spawn(move || {
+                if path.symlink_metadata()?.file_attributes() & 0x400 != 0 {
+                    return Err(std::io::Error::other("Links disabled"));
+                }
+                let file = std::fs::File::open(&path)?;
+                let mut archive =
+                    zip::ZipArchive::new(file).map_err(|e| std::io::Error::other(e.to_string()))?;
+                let total = archive.len();
+                let mut total_bytes = 0u64;
+                let mut lines = Vec::new();
+                for i in 0..total {
+                    if let Ok(entry) = archive.by_index(i) {
+                        total_bytes = total_bytes.saturating_add(entry.size());
+                        if lines.len() < 200 {
+                            lines.push(format!(
+                                "- `{}` ({})",
+                                entry.name(),
+                                crate::browser::bytes(Some(entry.size()))
+                            ));
+                        }
+                    }
+                }
+                let mut md = format!(
+                    "# ZIP Archive\n\n{} entries · {} uncompressed\n\n",
+                    total,
+                    crate::browser::bytes(Some(total_bytes))
+                );
+                md.push_str(&lines.join("\n"));
+                if total > 200 {
+                    md.push_str(&format!("\n\n… and {} more entries", total - 200));
+                }
+                Ok(document::format(md, "md"))
+            }))
         } else if media(&path) {
             engine
                 .thumbnail(path, 1024, Location::Local)

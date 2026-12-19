@@ -89,6 +89,8 @@ pub fn favorite(path: PathBuf) -> Place {
         title: browser::label(&path),
         glyph: "\u{e734}",
         path,
+        free: None,
+        total: None,
     }
 }
 
@@ -106,6 +108,24 @@ impl Explorer {
             .collect();
         self.undo = restore_history(&data["undo"]).unwrap_or_default();
         self.redo = restore_history(&data["redo"]).unwrap_or_default();
+        self.show_command_bar = data["show_command_bar"].as_bool().unwrap_or(false);
+        self.confirm_trash = data["confirm_trash"].as_bool().unwrap_or(false);
+        self.sidebar.visible = data["sidebar_visible"].as_bool().unwrap_or(true);
+        if let Some(w) = data["sidebar_width"].as_f64() {
+            self.sidebar.width = (w as f32).clamp(sidebar::MIN_WIDTH, sidebar::MAX_WIDTH);
+        }
+        if let Some(arr) = data["sidebar_collapsed"].as_array() {
+            for (i, v) in arr.iter().take(4).enumerate() {
+                if let Some(b) = v.as_bool() {
+                    self.sidebar.collapsed[i] = b;
+                }
+            }
+        }
+        self.theme = match data["theme"].as_str() {
+            Some("dark") => Theme::Dark,
+            Some("light") => Theme::Light,
+            _ => Theme::Black,
+        };
         if std::env::args_os().nth(1).is_some() {
             return;
         }
@@ -136,8 +156,25 @@ impl Explorer {
 
     fn save_session(&self) -> std::io::Result<()> {
         let Some(path) = file() else { return Ok(()) };
-        let data = json!({"undo":history(&self.undo), "redo":history(&self.redo), "tabs":self.tabs.iter().map(|t|encode(&t.root)).collect::<Vec<_>>(),
-            "active":self.active,"side":self.side,"favorites":self.favorites.iter().map(|p|encode(&p.path)).collect::<Vec<_>>()});
+        let theme = match self.theme {
+            Theme::Black => "black",
+            Theme::Dark => "dark",
+            Theme::Light => "light",
+        };
+        let data = json!({
+            "undo": history(&self.undo),
+            "redo": history(&self.redo),
+            "tabs": self.tabs.iter().map(|t| encode(&t.root)).collect::<Vec<_>>(),
+            "active": self.active,
+            "side": self.side,
+            "favorites": self.favorites.iter().map(|p| encode(&p.path)).collect::<Vec<_>>(),
+            "show_command_bar": self.show_command_bar,
+            "confirm_trash": self.confirm_trash,
+            "sidebar_visible": self.sidebar.visible,
+            "sidebar_width": self.sidebar.width,
+            "sidebar_collapsed": self.sidebar.collapsed,
+            "theme": theme
+        });
         let parent = path.parent().unwrap();
         std::fs::create_dir_all(parent)?;
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;

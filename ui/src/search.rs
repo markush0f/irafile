@@ -1,7 +1,88 @@
-use irafiles::{Engine, Index, Location, Query, Task};
-use std::{path::PathBuf, sync::Arc};
+use irafiles::{Engine, Index, Kind, Location, Query, Task};
+use std::{
+    ffi::OsStr,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 const PAGE: usize = 200;
+
+struct ParsedQuery {
+    contains: Option<String>,
+    extension: Option<String>,
+    kind: Option<Kind>,
+    min_bytes: Option<u64>,
+    max_bytes: Option<u64>,
+    since: Option<SystemTime>,
+}
+
+fn parse_size(raw: &str) -> Option<u64> {
+    let s = raw.trim().to_ascii_lowercase();
+    let (num, mult) = if let Some(n) = s.strip_suffix("gb") {
+        (n, 1024u64 * 1024 * 1024)
+    } else if let Some(n) = s.strip_suffix("mb") {
+        (n, 1024u64 * 1024)
+    } else if let Some(n) = s.strip_suffix("kb") {
+        (n, 1024u64)
+    } else if let Some(n) = s.strip_suffix('b') {
+        (n, 1u64)
+    } else {
+        (s.as_str(), 1u64)
+    };
+    num.parse::<u64>().ok()?.checked_mul(mult)
+}
+
+fn parse_query(raw: &str) -> ParsedQuery {
+    let mut parsed = ParsedQuery {
+        contains: None,
+        extension: None,
+        kind: None,
+        min_bytes: None,
+        max_bytes: None,
+        since: None,
+    };
+    let mut free = Vec::new();
+    for token in raw.split_whitespace() {
+        if let Some(ext) = token.strip_prefix("ext:") {
+            if !ext.is_empty() {
+                parsed.extension = Some(ext.trim_start_matches('.').to_owned());
+            }
+        } else if let Some(kind) = token.strip_prefix("kind:") {
+            parsed.kind = match kind.to_ascii_lowercase().as_str() {
+                "file" | "files" => Some(Kind::File),
+                "dir" | "folder" | "folders" => Some(Kind::Directory),
+                "link" | "symlink" => Some(Kind::Symlink),
+                _ => None,
+            };
+        } else if let Some(size) = token.strip_prefix("size:") {
+            if let Some(v) = size.strip_prefix(">=").or_else(|| size.strip_prefix('>')) {
+                parsed.min_bytes = parse_size(v);
+            } else if let Some(v) = size.strip_prefix("<=").or_else(|| size.strip_prefix('<')) {
+                parsed.max_bytes = parse_size(v);
+            } else if let Some(v) = parse_size(size) {
+                parsed.min_bytes = Some(v);
+                parsed.max_bytes = Some(v);
+            }
+        } else if let Some(m) = token.strip_prefix("modified:") {
+            let secs = match m.to_ascii_lowercase().as_str() {
+                "today" => Some(86_400),
+                "week" => Some(7 * 86_400),
+                "month" => Some(30 * 86_400),
+                _ => None,
+            };
+            if let Some(s) = secs {
+                parsed.since = SystemTime::now().checked_sub(Duration::from_secs(s));
+            }
+        } else {
+            free.push(token);
+        }
+    }
+    if !free.is_empty() {
+        parsed.contains = Some(free.join(" "));
+    }
+    parsed
+}
 
 #[derive(Default)]
 pub struct Search {
@@ -138,17 +219,36 @@ impl Search {
         self.more = false;
         self.error = None;
         if let Some(index) = &self.index
-            && !self.query.is_empty()
+            && !self.query.trim().is_empty()
         {
-            match engine.search_page(
-                index.clone(),
-                Query {
-                    contains: Some(&self.query),
-                    ..Default::default()
-                },
-                self.offset,
-                PAGE + 1,
-            ) {
+            let parsed = parse_query(&self.query);
+            let q = Query {
+                contains: parsed.contains.as_deref(),
+                extension: parsed.extension.as_deref().map(OsStr::new),
+                kind: parsed.kind,
+                min_bytes: parsed.min_bytes,
+                max_bytes: parsed.max_bytes,
+                since: parsed.since,
+                ..Default::default()
+            };
+            let task = if self.offset == 0
+                && let Some(pat) = parsed.contains.as_deref()
+                && (pat.contains('*') || pat.contains('?'))
+            {
+                engine.search_glob(
+                    index.clone(),
+                    Query {
+                        contains: None,
+                        ..q
+                    },
+                    pat,
+                    true,
+                    PAGE + 1,
+                )
+            } else {
+                engine.search_page(index.clone(), q, self.offset, PAGE + 1)
+            };
+            match task {
                 Ok(task) => self.pending = Some(task),
                 Err(e) => self.error = Some(e.to_string()),
             }
@@ -253,5 +353,16 @@ mod tests {
         assert!(search.previous());
         assert!(!search.more);
         assert_eq!(search.hits.len(), 1);
+    }
+
+    #[test]
+    fn parses_structured_filters_and_sizes() {
+        let q = parse_query("ext:.rs kind:file size:>10kb size:<2mb modified:today report");
+        assert_eq!(q.extension.as_deref(), Some("rs"));
+        assert_eq!(q.kind, Some(Kind::File));
+        assert_eq!(q.min_bytes, Some(10 * 1024));
+        assert_eq!(q.max_bytes, Some(2 * 1024 * 1024));
+        assert!(q.since.is_some());
+        assert_eq!(q.contains.as_deref(), Some("report"));
     }
 }

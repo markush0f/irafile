@@ -85,11 +85,38 @@ impl Explorer {
             ),
             ("Analyze folder space", Report(self::Report::Usage)),
             ("Split panes   F6", Split),
+            (
+                "New window   Ctrl Shift W",
+                NewWindow(self.tab().root.clone()),
+            ),
             ("Duplicate tab   Ctrl T", NewTab),
             ("Reopen tab   Ctrl Shift T", Reopen),
+            ("Toggle command bar", ToggleCommandBar),
+            ("Toggle sidebar   Ctrl B", ToggleSidebar),
+            ("Locate current folder in sidebar tree", RevealInTree),
+            ("Collapse sidebar tree", CollapseTree),
+            (
+                match self.theme {
+                    Theme::Black => "Theme: OLED Black (switch to Dark)",
+                    Theme::Dark => "Theme: Dark (switch to Light)",
+                    Theme::Light => "Theme: Light (switch to OLED Black)",
+                },
+                CycleTheme,
+            ),
             ("Grid", Layout(browser::Layout::Grid)),
             ("List", Layout(browser::Layout::List)),
             ("Details", Layout(browser::Layout::Details)),
+            ("Extra large icons", Preset(browser::Layout::Grid, 84)),
+            ("Large icons", Preset(browser::Layout::Grid, 56)),
+            ("Medium icons", Preset(browser::Layout::Grid, 36)),
+            ("Small icons", Preset(browser::Layout::List, 16)),
+            ("Group by: None", Group(browser::GroupBy::None)),
+            ("Group by: Name", Group(browser::GroupBy::Name)),
+            ("Group by: Date modified", Group(browser::GroupBy::Modified)),
+            ("Group by: Type", Group(browser::GroupBy::Type)),
+            ("Group by: Size", Group(browser::GroupBy::Size)),
+            ("Toggle Date modified column", ToggleColumn(2)),
+            ("Toggle Date created column", ToggleColumn(3)),
             ("Larger icons", Zoom(8)),
             ("Smaller icons", Zoom(-8)),
             ("Toggle hidden files", Hidden),
@@ -107,6 +134,7 @@ impl Explorer {
             ("Sort by name", Order(Sort::Name)),
             ("Sort by size", Order(Sort::Size)),
             ("Sort by modified date", Order(Sort::Modified)),
+            ("Sort by created date", Order(Sort::Created)),
             ("Sort by type", Order(Sort::Extension)),
             ("Swap size and type columns", SwapColumns),
             ("Wider type column", Width(0, 20)),
@@ -115,9 +143,12 @@ impl Explorer {
             ("Narrower size column", Width(1, -20)),
             ("Select all", All),
             ("Search   Ctrl F", Search),
+            ("This PC", ThisPc),
+            ("Open Recycle Bin", RecycleBin),
+            ("Empty Recycle Bin", EmptyRecycleBin),
             ("Refresh   F5", Refresh),
         ];
-        let query = self.input.to_ascii_lowercase();
+        let query = self.input.as_str().to_ascii_lowercase();
         entries.retain(|(label, _)| label.to_ascii_lowercase().contains(&query));
         entries
     }
@@ -126,16 +157,24 @@ impl Explorer {
         if edit == Edit::Indexed {
             self.search.start(self.tab().root.clone(), &self.engine);
         }
-        self.targets = if matches!(edit, Edit::Confirm(_) | Edit::Rename | Edit::Zip) {
+        self.targets = if matches!(
+            edit,
+            Edit::Confirm(_) | Edit::Rename | Edit::InlineRename(_) | Edit::Zip
+        ) {
             self.tab().paths()
         } else {
             vec![]
         };
-        if self.targets.is_empty() && matches!(edit, Edit::Confirm(_) | Edit::Rename | Edit::Zip) {
+        if self.targets.is_empty()
+            && matches!(
+                edit,
+                Edit::Confirm(_) | Edit::Rename | Edit::InlineRename(_) | Edit::Zip
+            )
+        {
             self.message = Some("Select items first".into());
             return;
         }
-        if edit == Edit::Rename {
+        if matches!(edit, Edit::Rename | Edit::InlineRename(_)) {
             let tab = self.tab();
             self.directories = tab
                 .marked
@@ -144,10 +183,10 @@ impl Explorer {
                 .map(|entry| entry.kind == Kind::Directory)
                 .collect();
         }
-        self.input = match edit {
+        let initial = match edit {
             Edit::Create(true) => "New folder".into(),
             Edit::Create(false) => "New file.txt".into(),
-            Edit::Rename if self.targets.len() == 1 => {
+            Edit::Rename | Edit::InlineRename(_) if self.targets.len() == 1 => {
                 let path = &self.targets[0];
                 let dir = self
                     .tab()
@@ -167,7 +206,13 @@ impl Explorer {
             Edit::Zip => "Archive.zip".into(),
             _ => String::new(),
         };
-        self.replace = true;
+        if edit == Edit::Create(false)
+            && let Some(dot) = initial.rfind('.')
+        {
+            self.input.set_with_selection(initial, 0..dot);
+        } else {
+            self.input.set(initial, true);
+        }
         self.edit = edit;
     }
 
@@ -189,7 +234,8 @@ impl Explorer {
         }
         let paths = std::mem::take(&mut self.targets);
         let root = self.tab().root.clone();
-        let name = std::mem::take(&mut self.input);
+        let name = self.input.as_str().to_owned();
+        self.input.clear();
         if let Edit::Confirm(command) = edit {
             self.transfer(command, paths, root);
             return;
@@ -198,7 +244,7 @@ impl Explorer {
             Edit::Create(dir) => {
                 irafiles::operations::create(&root, name.as_ref(), dir).map(Outcome::Created)
             }
-            Edit::Rename => {
+            Edit::Rename | Edit::InlineRename(_) => {
                 let (inverse, error) = files::apply(files::plan(&paths, &name)?);
                 Ok(Outcome::Renamed(inverse, error, None, vec![]))
             }
@@ -327,6 +373,23 @@ impl Explorer {
         }
     }
 
+    pub fn shell_path(&mut self, hwnd: isize, path: PathBuf, cx: &mut Context<Self>) {
+        let root = path
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| path.clone());
+        let paths = vec![path];
+        cx.spawn(async move |weak, cx| {
+            if let Err(error) = shell::run(Command::Menu(hwnd), &paths, &root) {
+                let _ = weak.update(cx, |this, cx| {
+                    this.message = Some(error.to_string());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     pub fn shell(&mut self, cmd: Command, cx: &mut Context<Self>) {
         use Command::*;
         let paths = self.tab().paths();
@@ -341,7 +404,7 @@ impl Explorer {
                 }));
                 return;
             }
-        } else if paths.is_empty() {
+        } else if paths.is_empty() && !matches!(cmd, BackgroundMenu(_)) {
             self.message = Some("Select items first".into());
             return;
         }
@@ -349,7 +412,7 @@ impl Explorer {
             self.transfer(cmd, paths, root);
             return;
         }
-        if matches!(cmd, Menu(_)) {
+        if matches!(cmd, Menu(_) | ExtendedMenu(_) | BackgroundMenu(_)) {
             // TrackPopupMenu pumps messages, including our refresh timer. Run it
             // on the UI thread after the click handler releases the GPUI borrow.
             cx.spawn(async move |weak, cx| {
@@ -393,6 +456,13 @@ impl Explorer {
     }
 
     pub fn tick(&mut self, cx: &mut Context<Self>) {
+        let mask = platform::drive_mask();
+        if mask != self.drive_mask {
+            self.drive_mask = mask;
+            self.drives = platform::drives();
+            self.notify_navigation(cx);
+            cx.notify();
+        }
         if !self.cut.is_empty() && self.sequence != shell::sequence() {
             self.cut.clear();
             cx.notify();

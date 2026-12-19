@@ -4,12 +4,14 @@ mod commands;
 mod document;
 mod drag;
 mod files;
+mod input;
 mod media;
 mod platform;
 mod preview;
 mod search;
 mod session;
 mod shell;
+mod sidebar;
 mod transfer;
 mod view;
 use browser::Layout;
@@ -22,6 +24,38 @@ use irafiles::{Engine, Kind};
 use platform::Place;
 use std::{path::PathBuf, thread::JoinHandle, time::Duration};
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    #[default]
+    Black,
+    Dark,
+    Light,
+}
+
+impl Theme {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Black => Self::Dark,
+            Self::Dark => Self::Light,
+            Self::Light => Self::Black,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Black => "OLED Black",
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+        }
+    }
+    pub fn palette(self) -> (u32, u32, u32, u32) {
+        match self {
+            Self::Black => (0x000000, 0x0c0c0c, 0xe5e5e5, 0x929292),
+            Self::Dark => (0x181818, 0x222222, 0xf0f0f0, 0x9e9e9e),
+            Self::Light => (0xf3f3f3, 0xffffff, 0x1a1a1a, 0x5c5c5c),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Edit {
     None,
@@ -31,7 +65,9 @@ enum Edit {
     Indexed,
     Create(bool),
     Rename,
+    InlineRename(usize),
     Zip,
+    ThisPc,
     Confirm(Command),
 }
 
@@ -67,6 +103,9 @@ struct Explorer {
     search: search::Search,
     hover: Option<drag::Hover>,
     marquee: Option<(usize, Point<Pixels>, Point<Pixels>)>,
+    resizing_col: Option<(usize, usize, f32, u16)>,
+    resizing_sidebar: Option<(f32, f32)>,
+    sidebar: sidebar::Sidebar,
     transfers: Vec<transfer::Transfer>,
     jobs: Vec<JoinHandle<std::io::Result<Outcome>>>,
     undo: Vec<files::Batch>,
@@ -76,7 +115,7 @@ struct Explorer {
     favorites: Vec<Place>,
     closed: Vec<PathBuf>,
     side: Option<usize>,
-    input: String,
+    input: input::TextInput,
     targets: Vec<PathBuf>,
     directories: Vec<bool>,
     preview: preview::Pane,
@@ -95,12 +134,16 @@ struct Explorer {
     busy_since: Option<std::time::Instant>,
     copied: bool,
     show_details: bool,
+    show_command_bar: bool,
+    theme: Theme,
     pins: Vec<Place>,
     drives: Vec<Place>,
+    drive_mask: u32,
     edit: Edit,
-    address: String,
+    address: input::TextInput,
+    filter_input: input::TextInput,
     completion: Option<irafiles::Task<std::sync::Arc<irafiles::Folder>>>,
-    replace: bool,
+    confirm_trash: bool,
     opening: Option<JoinHandle<Result<(), String>>>,
     message: Option<String>,
 }
@@ -137,6 +180,9 @@ enum Action {
     Terminal,
     Complete,
     Layout(Layout),
+    Preset(Layout, u16),
+    Group(browser::GroupBy),
+    ToggleColumn(usize),
     Zoom(i16),
     Hidden,
     Extensions,
@@ -156,15 +202,48 @@ enum Action {
     MoveSelection,
     Control(usize, bool),
     Preview,
-    DropFiles(Vec<PathBuf>, PathBuf),
+    ThisPc,
+    RecycleBin,
+    EmptyRecycleBin,
+    NewWindow(PathBuf),
+    ToggleCommandBar,
+    ToggleSidebar,
+    ToggleSection(sidebar::Section),
+    ToggleTree(PathBuf),
+    RevealInTree,
+    CollapseTree,
+    UnpinFavorite(PathBuf),
+    ContextMenuPath(isize, PathBuf),
+    CycleTheme,
+    DropFiles(Vec<PathBuf>, PathBuf, bool, bool),
+}
+
+fn open_window(root: PathBuf, engine: std::sync::Arc<Engine>, restore: bool, cx: &mut App) {
+    let bounds = Bounds::centered(None, size(px(1080.), px(694.)), cx);
+    let _ = cx.open_window(
+        WindowOptions {
+            titlebar: Some(TitlebarOptions {
+                title: Some(browser::label(&root).into()),
+                ..Default::default()
+            }),
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(780.), px(480.))),
+            ..Default::default()
+        },
+        move |window, cx| cx.new(|cx| Explorer::new(root, engine, restore, window, cx)),
+    );
 }
 
 impl Explorer {
-    fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        root: PathBuf,
+        engine: std::sync::Arc<Engine>,
+        restore_session: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window);
-        let engine =
-            Engine::new(64 << 20, Duration::from_secs(8)).expect("Failed to initialize engine");
         let (pins, drives) = platform::places();
         let tabs = vec![Tab::new(root.clone(), &engine)];
         let owner = cx.weak_entity();
@@ -174,6 +253,9 @@ impl Explorer {
             search: Default::default(),
             hover: None,
             marquee: None,
+            resizing_col: None,
+            resizing_sidebar: None,
+            sidebar: sidebar::Sidebar::default(),
             transfers: vec![],
             jobs: vec![],
             undo: vec![],
@@ -183,13 +265,13 @@ impl Explorer {
             favorites: vec![],
             closed: vec![],
             side: None,
-            input: String::new(),
+            input: input::TextInput::default(),
             targets: vec![],
             directories: vec![],
             preview: Default::default(),
             report: None,
             thumbnails: Default::default(),
-            engine: std::sync::Arc::new(engine),
+            engine,
             focus,
             tabs,
             active: 0,
@@ -202,16 +284,24 @@ impl Explorer {
             busy_since: None,
             copied: false,
             show_details: false,
+            show_command_bar: false,
+            theme: Theme::Black,
             pins,
             drives,
+            drive_mask: platform::drive_mask(),
             edit: Edit::None,
-            address: String::new(),
+            address: input::TextInput::default(),
+            filter_input: input::TextInput::default(),
             completion: None,
-            replace: false,
+            confirm_trash: false,
             opening: None,
             message: None,
         };
-        this.restore();
+        if restore_session {
+            this.restore();
+        }
+        let initial_root = this.tab().root.clone();
+        this.sidebar.record_recent(&initial_root);
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |_, app| {
             weak.update(app, |this, cx| this.close_ready(cx))
@@ -268,7 +358,6 @@ impl Explorer {
         self.edit = Edit::None;
         self.message = None;
         self.copied = false;
-        self.replace = false;
         let tab = &mut self.tabs[self.active];
         // Switching existing tabs should never start a frame loop.
         match action {
@@ -304,7 +393,9 @@ impl Explorer {
             Action::Refresh => {
                 self.engine.invalidate();
                 self.thumbnails.clear();
-                self.drives = platform::places().1;
+                self.drive_mask = platform::drive_mask();
+                self.drives = platform::drives();
+                self.sidebar.refresh(&self.engine);
                 tab.refresh(&self.engine);
             }
             Action::NewTab => {
@@ -331,15 +422,16 @@ impl Explorer {
             Action::Switch(i) => self.switch(i, cx),
             Action::Search => {
                 self.edit = Edit::Search;
-                self.replace = true;
+                self.filter_input.set(tab.query.clone(), true);
             }
             Action::Address => {
-                self.address = tab.root.to_string_lossy().into_owned();
+                self.address
+                    .set(tab.root.to_string_lossy().into_owned(), true);
                 self.edit = Edit::Address;
-                self.replace = true;
             }
             Action::Reset => {
                 tab.query.clear();
+                self.filter_input.clear();
                 tab.refilter(&self.engine);
             }
             Action::CopyPath => {
@@ -437,25 +529,106 @@ impl Explorer {
                 tab.view.layout = layout;
                 tab.scroll = UniformListScrollHandle::new();
             }
+            Action::Preset(layout, icon) => {
+                tab.view.layout = layout;
+                tab.view.icon = icon;
+                tab.scroll = UniformListScrollHandle::new();
+            }
+            Action::Group(group) => {
+                tab.view.group_by = group;
+                tab.scroll = UniformListScrollHandle::new();
+            }
+            Action::ToggleColumn(col) => match col {
+                2 => tab.view.show_modified = !tab.view.show_modified,
+                3 => tab.view.show_created = !tab.view.show_created,
+                _ => {}
+            },
             Action::Zoom(delta) => {
                 tab.view.icon = tab.view.icon.saturating_add_signed(delta).clamp(14, 96)
             }
             Action::Extensions => tab.view.extensions = !tab.view.extensions,
             Action::Hidden => {
                 tab.view.hidden = !tab.view.hidden;
+                self.sidebar.refresh(&self.engine);
                 tab.refilter(&self.engine);
             }
             Action::SwapColumns => tab.view.reversed = !tab.view.reversed,
             Action::Width(i, d) => {
-                tab.view.widths[i] = tab.view.widths[i].saturating_add_signed(d).clamp(64, 230)
+                if let Some(w) = tab.view.widths.get_mut(i) {
+                    *w = w.saturating_add_signed(d).clamp(64, 280);
+                }
             }
             Action::Preview => self.preview.visible = !self.preview.visible,
+            Action::ThisPc => {
+                self.drive_mask = platform::drive_mask();
+                self.drives = platform::drives();
+                self.edit = Edit::ThisPc;
+            }
+            Action::RecycleBin => {
+                let path = PathBuf::from("shell:RecycleBinFolder");
+                if self.opening.is_none() {
+                    self.opening = Some(std::thread::spawn(move || platform::open_file(&path)));
+                }
+            }
+            Action::EmptyRecycleBin => {
+                if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window)
+                    && let raw_window_handle::RawWindowHandle::Win32(owner) = handle.as_raw()
+                {
+                    let hwnd = owner.hwnd.get();
+                    if let Err(e) = platform::empty_recycle_bin(hwnd) {
+                        self.message = Some(e);
+                    }
+                }
+            }
+            Action::NewWindow(path) => {
+                open_window(path, self.engine.clone(), false, cx);
+            }
+            Action::ToggleCommandBar => {
+                self.show_command_bar = !self.show_command_bar;
+                self.notify_navigation(cx);
+            }
+            Action::ToggleSidebar => {
+                self.sidebar.visible = !self.sidebar.visible;
+                self.notify_navigation(cx);
+            }
+            Action::ToggleSection(section) => {
+                self.sidebar.toggle_section(section);
+                self.notify_rail(cx);
+            }
+            Action::ToggleTree(path) => {
+                self.sidebar.toggle_expand(path, &self.engine);
+                self.notify_rail(cx);
+            }
+            Action::RevealInTree => {
+                let root = self.tab().root.clone();
+                self.sidebar.visible = true;
+                self.sidebar.reveal(&root, &self.engine);
+                self.notify_rail(cx);
+            }
+            Action::CollapseTree => {
+                self.sidebar.collapse_all();
+                self.notify_rail(cx);
+            }
+            Action::UnpinFavorite(path) => {
+                self.favorites.retain(|p| p.path != path);
+                self.notify_rail(cx);
+            }
+            Action::ContextMenuPath(hwnd, path) => {
+                self.shell_path(hwnd, path, cx);
+            }
+            Action::CycleTheme => {
+                self.theme = self.theme.next();
+                self.message = Some(format!("Theme: {}", self.theme.name()));
+                self.notify_navigation(cx);
+            }
             Action::Cancel => {}
             Action::Complete => {
                 self.edit = Edit::Address;
-                self.address = self.address.trim_matches('"').replace('/', "\\");
-                let path = PathBuf::from(&self.address);
-                let base = if self.address.ends_with('\\') {
+                let normalized = self.address.as_str().trim_matches('"').replace('/', "\\");
+                self.address.set(normalized, false);
+                let addr = self.address.as_str();
+                let path = PathBuf::from(addr);
+                let base = if addr.ends_with('\\') {
                     Some(path.as_path())
                 } else {
                     path.parent()
@@ -474,10 +647,11 @@ impl Explorer {
                         p.path
                             .to_string_lossy()
                             .to_ascii_lowercase()
-                            .starts_with(&self.address.to_ascii_lowercase())
+                            .starts_with(&addr.to_ascii_lowercase())
                     })
                 {
-                    self.address = place.path.to_string_lossy().into_owned();
+                    self.address
+                        .set(place.path.to_string_lossy().into_owned(), false);
                 }
             }
             Action::Prompt(mode) => self.prompt(mode),
@@ -502,13 +676,20 @@ impl Explorer {
                     }));
                 }
             }
-            Action::DropFiles(paths, to) => {
+            Action::DropFiles(paths, to, force_copy, force_move) => {
                 let next = self
                     .drop_pulse
                     .as_ref()
                     .map_or(1, |(_, n)| n.wrapping_add(1).max(1));
                 self.drop_pulse = Some((to.clone(), next));
-                self.transfer(Command::Transfer, paths, to);
+                let cmd = if force_copy {
+                    Command::Transfer
+                } else if force_move || paths.iter().all(|p| shell::same_volume(p, &to)) {
+                    Command::Move
+                } else {
+                    Command::Transfer
+                };
+                self.transfer(cmd, paths, to);
             }
             Action::Activate(i) => {
                 if tab.busy() {
@@ -530,9 +711,15 @@ impl Explorer {
         }
         if self.title_root != self.tab().root {
             self.title_root = self.tab().root.clone();
+            self.sidebar.record_recent(&self.title_root);
             window.set_window_title(&browser::label(&self.tab().root));
+            self.notify_rail(cx);
         }
         cx.notify();
+    }
+
+    fn notify_rail(&self, cx: &mut App) {
+        cx.notify(self.rail.entity_id());
     }
 
     fn notify_navigation(&self, cx: &mut App) {
@@ -549,7 +736,7 @@ impl Explorer {
                 }
                 Err(e) => self.message = Some(e.to_string()),
                 Ok(Some(folder)) => {
-                    let prefix = self.address.to_ascii_lowercase();
+                    let prefix = self.address.as_str().to_ascii_lowercase();
                     if let Some(path) = folder
                         .entries()
                         .iter()
@@ -557,7 +744,7 @@ impl Explorer {
                         .filter_map(|e| e.path.to_str())
                         .find(|s| s.to_ascii_lowercase().starts_with(&prefix))
                     {
-                        self.address = format!("{path}\\");
+                        self.address.set(format!("{path}\\"), false);
                         cx.notify(self.header.entity_id());
                     } else {
                         self.message = Some("No matching folder".into());
@@ -584,28 +771,14 @@ impl Explorer {
             match name {
                 "escape" => self.action(Action::Cancel, window, cx),
                 "enter" => self.action(Action::Submit, window, cx),
-                "a" if ctrl => self.replace = true,
-                _ => {
-                    if !matches!(self.edit, Edit::Confirm(_)) {
-                        let text = match name {
-                            "v" if ctrl => cx.read_from_clipboard().and_then(|c| c.text()),
-                            "space" => Some(" ".into()),
-                            "backspace" => {
-                                self.input.pop();
-                                Some(String::new())
-                            }
-                            _ if !ctrl && !alt => key.key_char.clone(),
-                            _ => None,
-                        };
-                        if let Some(s) = text {
-                            if self.replace {
-                                self.input.clear();
-                            }
-                            self.replace = false;
-                            self.input.extend(s.chars().filter(|c| !c.is_control()));
-                        }
+                _ if !matches!(self.edit, Edit::Confirm(_)) => {
+                    let clip = cx.read_from_clipboard().and_then(|c| c.text());
+                    let (_, copied) = self.input.handle_key(key, clip);
+                    if let Some(text) = copied {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
                     }
                 }
+                _ => {}
             }
             cx.notify();
             return;
@@ -622,19 +795,78 @@ impl Explorer {
             "v" if ctrl && !editing => Some(Action::Shell(Command::Paste)),
             "d" if ctrl && !editing => Some(Action::Shell(Command::Duplicate)),
             "z" | "y" if ctrl && !editing => Some(Action::Undo(name == "y")),
-            "f2" if !editing => Some(Action::Prompt(Edit::Rename)),
-            "delete" if !editing => Some(Action::Prompt(Edit::Confirm(if shift {
-                Command::Delete
-            } else {
-                Command::Trash
-            }))),
+            "f2" if !editing => {
+                if self.tab().marked.len() == 1
+                    && let Some(i) = self.tab().selected
+                {
+                    Some(Action::Prompt(Edit::InlineRename(i)))
+                } else {
+                    Some(Action::Prompt(Edit::Rename))
+                }
+            }
+            "delete" if !editing => {
+                if shift || self.confirm_trash {
+                    Some(Action::Prompt(Edit::Confirm(if shift {
+                        Command::Delete
+                    } else {
+                        Command::Trash
+                    })))
+                } else {
+                    let paths = self.tab().paths();
+                    if paths.is_empty() {
+                        self.message = Some("Select items first".into());
+                    } else {
+                        let root = self.tab().root.clone();
+                        self.transfer(Command::Trash, paths, root);
+                    }
+                    None
+                }
+            }
+            "f10" if shift && !editing => {
+                if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window)
+                    && let raw_window_handle::RawWindowHandle::Win32(owner) = handle.as_raw()
+                {
+                    Some(Action::Shell(Command::Menu(owner.hwnd.get())))
+                } else {
+                    None
+                }
+            }
+            "menu" | "contextmenu" if !editing => {
+                if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window)
+                    && let raw_window_handle::RawWindowHandle::Win32(owner) = handle.as_raw()
+                {
+                    Some(Action::Shell(Command::Menu(owner.hwnd.get())))
+                } else {
+                    None
+                }
+            }
             "enter" if alt && !editing => Some(Action::Shell(Command::Properties)),
             "space" if !editing => Some(Action::Preview),
             "f6" => Some(Action::Split),
+            "b" if ctrl && !editing => Some(Action::ToggleSidebar),
             "t" if ctrl => Some(Action::NewTab),
+            "w" if ctrl && shift => Some(Action::NewWindow(self.tab().root.clone())),
             "w" if ctrl => Some(Action::Close(self.active)),
+            "tab" if ctrl && shift => {
+                let prev = if self.active == 0 {
+                    self.tabs.len() - 1
+                } else {
+                    self.active - 1
+                };
+                Some(Action::Switch(prev))
+            }
             "tab" if ctrl => Some(Action::Switch((self.active + 1) % self.tabs.len())),
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" if ctrl && !editing => {
+                let n = name.as_bytes()[0] - b'1';
+                let target = if n == 8 {
+                    self.tabs.len() - 1
+                } else {
+                    (n as usize).min(self.tabs.len() - 1)
+                };
+                Some(Action::Switch(target))
+            }
             "l" if ctrl => Some(Action::Address),
+            "d" if alt => Some(Action::Address),
             "f" if ctrl => Some(Action::Search),
             "c" if ctrl && !editing => Some(Action::Shell(Command::Copy)),
             "f5" => Some(Action::Refresh),
@@ -649,7 +881,7 @@ impl Explorer {
             "escape" if !editing && self.preview.visible => Some(Action::Preview),
             "escape" => Some(Action::Reset),
             "enter" if self.edit == Edit::Address => {
-                let path = PathBuf::from(self.address.trim_matches('"'));
+                let path = PathBuf::from(self.address.as_str().trim_matches('"'));
                 if path.is_absolute() {
                     Some(Action::Visit(path))
                 } else {
@@ -666,56 +898,67 @@ impl Explorer {
                 }
             }
             "enter" => self.tab().selected.map(Action::Activate),
-            "down" | "up" if self.edit != Edit::Address && self.tab().len() > 0 => {
+            "down" | "up" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
+                if !editing && self.tab().len() > 0 =>
+            {
                 let t = self.tab();
+                let cols = t.columns();
+                if matches!(name, "left" | "right") && cols == 1 {
+                    None
+                } else {
+                    let last = t.len() - 1;
+                    let page = 12 * cols;
+                    let index = match (t.selected, name) {
+                        (None, "end") => last,
+                        (None, _) => 0,
+                        (Some(_), "home") => 0,
+                        (Some(_), "end") => last,
+                        (Some(i), "up") => i.saturating_sub(cols),
+                        (Some(i), "down") => (i + cols).min(last),
+                        (Some(i), "left") => i.saturating_sub(1),
+                        (Some(i), "right") => (i + 1).min(last),
+                        (Some(i), "pageup") => i.saturating_sub(page),
+                        (Some(i), "pagedown") => (i + page).min(last),
+                        (Some(i), _) => i,
+                    };
+                    t.scroll
+                        .scroll_to_item(index / cols, ScrollStrategy::Center);
+                    Some(Action::Select(index, ctrl, shift))
+                }
+            }
+            "down" | "up" if self.edit == Edit::Search && self.tab().len() > 0 => {
+                let t = self.tab();
+                let cols = t.columns();
                 let index = match t.selected {
                     None => 0,
-                    Some(i) if name == "up" => i.saturating_sub(1),
-                    Some(i) => (i + 1).min(t.len() - 1),
+                    Some(i) if name == "up" => i.saturating_sub(cols),
+                    Some(i) => (i + cols).min(t.len() - 1),
                 };
                 t.scroll
-                    .scroll_to_item(index / t.columns(), ScrollStrategy::Center);
+                    .scroll_to_item(index / cols, ScrollStrategy::Center);
                 Some(Action::Select(index, ctrl, shift))
             }
-            "a" if ctrl && editing => {
-                self.replace = true;
-                None
-            }
             _ if editing => {
-                let field = if self.edit == Edit::Address {
-                    &mut self.address
+                let clip = cx.read_from_clipboard().and_then(|c| c.text());
+                let (changed, copied) = if self.edit == Edit::Address {
+                    self.address.handle_key(key, clip)
                 } else {
-                    &mut self.tabs[self.active].query
+                    self.filter_input.handle_key(key, clip)
                 };
-                let typed = match name {
-                    "v" if ctrl => cx.read_from_clipboard().and_then(|c| c.text()),
-                    "space" if !ctrl => Some(" ".into()),
-                    "backspace" => {
-                        if self.replace {
-                            field.clear();
-                        } else {
-                            field.pop();
-                        }
-                        Some(String::new())
-                    }
-                    _ if !ctrl && !alt => key.key_char.clone(),
-                    _ => None,
-                };
-                if let Some(text) = typed {
-                    if self.replace {
-                        field.clear();
-                    }
-                    self.replace = false;
-                    field.extend(text.chars().filter(|c| !c.is_control()));
-                    if self.edit == Edit::Search {
-                        self.tabs[self.active].refilter(&self.engine);
-                    }
+                if let Some(text) = copied {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+                if changed && self.edit == Edit::Search {
+                    self.tabs[self.active].query = self.filter_input.as_str().to_owned();
+                    self.tabs[self.active].refilter(&self.engine);
                 }
                 None
             }
             _ if !ctrl && !alt && key.key_char.is_some() => {
+                let ch = key.key_char.clone().unwrap();
                 self.edit = Edit::Search;
-                self.tabs[self.active].query = key.key_char.clone().unwrap();
+                self.filter_input.set(ch.clone(), false);
+                self.tabs[self.active].query = ch;
                 self.tabs[self.active].refilter(&self.engine);
                 None
             }
@@ -739,6 +982,9 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
     let root = std::path::absolute(root).expect("Invalid starting directory");
+    let engine = std::sync::Arc::new(
+        Engine::new(64 << 20, Duration::from_secs(8)).expect("Failed to initialize engine"),
+    );
     Application::new().run(move |cx: &mut App| {
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
@@ -746,20 +992,7 @@ fn main() {
             }
         })
         .detach();
-        let bounds = Bounds::centered(None, size(px(1080.), px(694.)), cx);
-        cx.open_window(
-            WindowOptions {
-                titlebar: Some(TitlebarOptions {
-                    title: Some(browser::label(&root).into()),
-                    ..Default::default()
-                }),
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(780.), px(480.))),
-                ..Default::default()
-            },
-            |window, cx| cx.new(|cx| Explorer::new(root, window, cx)),
-        )
-        .expect("Failed to open IraFiles");
+        open_window(root, engine, true, cx);
         cx.activate(true);
     });
 }
