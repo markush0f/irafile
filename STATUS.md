@@ -1,4 +1,4 @@
-# IraFiles · 16 de diciembre de 2026
+# IraFiles · 19 de diciembre de 2026
 
 Motor de Windows y aplicación GPUI independiente. Consultar Git para la revisión y cambios
 locales. Contratos en [arquitectura](ARCHITECTURE.md) y series reproducibles
@@ -6,46 +6,71 @@ en [benchmarks](benchmarks/README.md).
 
 ## Estado
 
+- Fase de sincronización, recuperación e índice en vivo. Ctrl + K ofrece
+  **Live NTFS search with USN Journal**. El modo opcional lee el diario V2
+  sin elevación y actualiza las ramas afectadas, incluidos enlaces duros.
+  Mantiene un mapa de referencias en memoria y pasa a escaneo completo
+  si pierde el cursor. Evita el coste de identificar cada entrada en la
+  búsqueda estándar. La instantánea persistente sigue siendo estática.
+- **Sync tree to other pane** crea directorios, incluidos los vacíos, y
+  encola archivos ausentes. No sustituye conflictos, elimina diferencias
+  ni sigue enlaces. Requiere dos árboles estables y separados.
+- El medidor Rust de ventana usa una sesión aislada y archivos sintéticos.
+  Consulta [método y resultados](benchmarks/README.md). El acceso a eventos
+  DXGI fue denegado. Se miden cambios visibles y GPU 3D del proceso.
+  Tras descartar una serie por cambio de carpeta, se repitieron 25 tandas
+  con control de título. Desplazamiento con animaciones en RTX 4060,
+  89,25 cambios visibles/s, p95 de 13,421 ms y GPU 3D mediana del 2,42 %.
+  La barra puede tardar un ciclo de 450 ms en reflejar copias muy breves.
+
+- Fase de integridad, búsqueda y productividad. F2 anticipa nombres y
+  Ctrl + Z/Y conserva hasta 50 lotes por pila al cerrar con normalidad.
+  Los movimientos al otro panel y renombrados comprueban volumen, ID y
+  creación sobre el handle de escritura para detectar sustituciones.
+  ZIP limita entradas y bytes. Se presupone un perfil local de confianza.
+- La cola procesa un lote verificado cada vez para acotar la concurrencia.
+  Muestra copia y verificación por separado. Tras error o caída se puede
+  reintentar un lote activo desde los mismos paneles sin sobrescribir.
+  Comprueba identidad y prefijo antes de reanudar el temporal. No recupera lotes
+  en espera ni elimina temporales huérfanos. El registro contiene rutas.
+- Ctrl + Mayús + F vigila cambios y pagina los resultados. El índice
+  persistente es opcional, único y estático para no presentar datos antiguos
+  como actuales. Ctrl + K ofrece análisis de tamaño, duplicados, comparación
+  y copia de archivos directos ausentes. Sin dependencias nuevas.
+
+- Fase de refinamiento visual de GPUI. Cambiaron la paleta, los iconos,
+  las pestañas, las cabeceras, la selección y los diálogos. Las animaciones
+  de 100 ms siguen la preferencia de Windows. Ctrl + K y «animations»
+  permite alternarlas en esta sesión. El indicador de espera se retrasa
+  180 ms y la apertura por arrastre conserva sus 750 ms.
+- La caché del lateral y la cabecera reduce el trabajo en la selección.
+  Se retiró la animación de superficie completa en F2 y Espacio por su
+  coste. Con 1.000 archivos, las medianas de despacho de teclas bajaron
+  en los tres casos activos. El p95 de ciclos en reposo subió un 2,6 %.
+  [Método, limitaciones y resultados](benchmarks/README.md).
+
+- Fase de integración de la lista de funcionalidades de IRA Files en la
+  [aplicación](ui/README.md). La paleta Ctrl + K reúne acciones de archivos,
+  sesión, vistas y navegación. F6 activa el segundo panel. La selección
+  se recupera por ruta tras una notificación para evitar aplicar la misma
+  posición a un archivo distinto. La sesión se guarda en el perfil local.
+- El Shell gestiona portapapeles, transferencias ordinarias, menú contextual
+  y papelera. La copia verificada entre paneles se ofrece aparte porque
+  solo preserva el flujo principal. ZIP usa un destino temporal y publica
+  sin reemplazo. El historial de Ctrl + Z/Y cubre renombrados y movimientos entre paneles y puede
+  recuperar los pasos completados de un lote parcial. No hay reversión
+  general de acciones de Windows ni de borrados permanentes.
+- La búsqueda recursiva crea un índice bajo demanda para el árbol elegido
+  y muestra 200 resultados por página. Espacio presenta una imagen, 64 KiB
+  de texto, la primera página PDF u ocho fotogramas de vídeo. Las vistas
+  de carpeta se recuerdan durante la sesión. Las pestañas y los favoritos
+  se restauran al arrancar sin ruta explícita.
+
 - `ui/build.ps1 -Watch` compila en debug y abre una copia temporal de la
   aplicación. Al cambiar una fuente o un manifiesto, recompila y sustituye
   la ventana solo si Cargo termina correctamente. Se verificaron dos
   arranques y el cierre de la primera ventana al detectar un archivo nuevo
   en `ui/src/`. El reinicio recupera la carpeta inicial del comando.
-
-- La fila seleccionada se distingue por el fondo, con el mismo margen
-  izquierdo que las demás filas.
-
-- Barra de comandos de solo lectura bajo la ruta. Se quitaron los
-  cambios de fondo y de cursor al pasar el puntero. Los botones de ordenación
-  muestran el criterio y el sentido activos. Detalles abre una franja
-  con la ruta, el tipo y el tamaño de la selección. Se comprobó Detalles
-  al seleccionar una carpeta en Windows. Pasaron formato, Clippy, prueba
-  de pestaña y compilación release. Queda probar a distintas escalas.
-
-- Interfaz GPUI compacta sin marca. El título muestra la carpeta y se
-  eliminó el encabezado repetido para ganar dos filas a 1080 × 694.
-  Transiciones de 150 ms al abrir pestañas y copiar. Se descartó animar
-  cada cambio de pestaña por el consumo de CPU observado.
-  Pasaron formato, Clippy sin avisos, prueba de pestaña y compilación
-  release de `ui/`. Se revisaron capturas de Windows.
-- La pestaña activa comparte fondo con la barra de navegación y se une
-  mediante curvas de 10 px. Se trasladó la animación del subrayado al icono.
-  Se comprobó la unión con dos pestañas en Windows y se repitieron las
-  validaciones de UI. Queda revisar el desbordamiento con muchas pestañas.
-- Comprobación exploratoria anterior al ajuste de las curvas, con dos pestañas de la raíz del proyecto
-  (17 entradas, unidad y caché sin caracterizar). Cinco tandas de ocho
-  cambios separados por 300 ms. CPU del proceso por tanda en release,
-  mediana y p95 por rango más próximo, 46,875 y 93,75 ms en la versión
-  original y 46,875 y 62,5 ms ahora. Muestra pequeña y resolución de
-  15,625 ms. No mide latencia, GPU ni el coste de las transiciones.
-  Queda validar la confirmación de copia y medir fotogramas a varias escalas.
-
-- Primera [ventana GPUI](ui/README.md) en un paquete separado. Desde la
-  raíz, `.\ui\build.ps1 -Run` abre la carpeta de trabajo. Se probaron
-  compilación, arranque de la ventana en Windows y lógica de pestaña.
-  Lista virtualizada, apertura de archivos, filtro del nivel visible,
-  navegación por ruta, historial y ordenación por nombre y tamaño.
-  La ventana no expone aún miniaturas, búsqueda recursiva ni escrituras.
 
 - La búsqueda literal usa SSE2 en x86-64 para hasta 16 inicios posibles
   y mantiene memchr como alternativa general. En un millón de nombres
@@ -81,7 +106,64 @@ en [benchmarks](benchmarks/README.md).
 
 ## Validación
 
-Pasaron formato, Clippy ordinario y con todas las características,
+El 19 de diciembre pasaron 68 pruebas de motor, 15 de interfaz y cuatro
+pruebas opcionales. Quedan cuatro ignoradas sin ejecutar. Pasaron formato,
+Clippy con advertencias como errores en ambos paquetes, las dos variantes
+rápidas de cargo bench, el ejemplo release y git diff --check. El pico de
+p95 del escáner con 100 entradas no se reprodujo al repetir la medición.
+Véanse [método y cifras](benchmarks/README.md).
+
+- SMB 3.1.1 confirmado por el identificador de archivo remoto en localhost.
+  Sincronización en ambos sentidos, archivo de 700.003 bytes, directorio
+  vacío, conflicto intacto y segunda planificación sin copias pendientes.
+- USN real en NTFS local. Se inyectaron un identificador de diario distinto
+  y un cursor anterior al rango retenido. En ambos casos se reconstruyó
+  el índice sin aviso de carpeta y coincidió con un escaneo nuevo.
+- Tras terminar el proceso de copia se truncó el temporal a 131.071 y a
+  cero bytes. El registro truncado detuvo la recuperación. Restaurado el
+  registro válido, la copia continuó desde la longitud conservada y el
+  destino coincidió byte a byte. No se provocó un apagón físico.
+
+```powershell
+cargo test --lib stale_journal -- --ignored
+cargo test --test insights smb_loopback_sync -- --ignored --nocapture
+cargo test --manifest-path ui/Cargo.toml recover_after
+```
+
+
+El 18 de diciembre pasaron formato, Clippy con advertencias como errores,
+68 pruebas de motor y 14 de interfaz. De las seis ignoradas en la ejecución
+ordinaria pasaron por separado las dos siguientes.
+
+```powershell
+cargo test --test ntfs incremental_tree -- --ignored
+cargo test --test ntfs file_stamps -- --ignored
+```
+
+Pasaron las dos variantes rápidas de cargo bench, ejemplo release en src,
+compilación release de UI y medidor. Una prueba termina el proceso hijo
+tras 262.144 bytes, restaura el registro, continúa y verifica 500.000 bytes.
+Otra detecta un prefijo alterado sin publicar. La prueba interactiva abrió
+F6, F2, búsqueda USN y sincronización desde la paleta. Comprobó contenido
+copiado, carpeta vacía y conservación de un destino ocupado.
+
+En la revisión visual pasaron formato, Clippy con advertencias como errores,
+10 pruebas de interfaz y compilación release. Se inspeccionaron capturas
+de la ventana, paleta, renombrado y doble panel a dos anchos. Se corrigieron
+el recorte de Actions y los nombres que aparecían como puntos suspensivos.
+
+En la integración anterior pasaron formato y Clippy con advertencias como errores en
+ambos paquetes. Motor con 62 pruebas superadas y 5 ignoradas. Interfaz con
+9 pruebas superadas, incluidas copia nativa entre carpetas temporales,
+ZIP con intento de salida, renombrado, selección, vigilancia, índice,
+cancelación, PDF y AVI sintéticos. Se compiló la interfaz en debug y
+release. Se enviaron teclas a una ventana oculta de release, se confirmó
+el guardado de dos pestañas y se abrió otra vez la carpeta temporal sin
+pasar ruta. Se ejecutaron ambos bancos engine y el ejemplo release sobre
+src con 11 entradas, mediana 63,9 µs y p95 133,2 µs. Es una comprobación
+funcional, sin comparación de rendimiento ni caracterización de unidad y caché.
+
+En entregas anteriores pasaron formato, Clippy ordinario y con todas las características,
 documentación con advertencias como errores, 60 pruebas en debug y release,
 58 con todas las características y dos
 pruebas opcionales de vídeo AVI y USN por archivo. Se ejecutaron las dos
@@ -109,13 +191,21 @@ nombre y escritura sin elevación. Para reproducirla usar
 
 ## Pendiente
 
-La aplicación pasó formato, Clippy, prueba de navegación y compilación
-release. Comprobar la presentación y la interacción real con teclado y ratón.
-Medir los tiempos de la ventana y los fotogramas de desplazamiento aparte.
-La sesión de control de escritorio no disponía del entorno node_repl.
+La política de ejecución bloqueó la limpieza de la carpeta de medición
+ira-motion-31d5fd0f2acf42768be7b78fe674155c en TEMP. Contiene datos sintéticos
+y copias de prueba fuera del repositorio. Los dos CSV de referencia y la
+captura final se conservaron en el proyecto.
 
-La lectura del volumen volvió a devolver acceso denegado (5). Los lectores opcionales
-MFT y USN V2 cuentan con pruebas de formato, sin validación de volumen.
+Siguiente paso verificable. Repetir la prueba incremental durante cambios
+simultáneos y medir el coste del mapa de referencias. Queda probar rotación
+real del diario, pérdida de alimentación, varias instancias y desconexiones
+SMB entre equipos. Solo estaba disponible C: y se denegó acceso a Hyper-V.
+Usar una máquina virtual y un volumen desechables para las pruebas físicas. En UI
+validar otras escalas, desbordamiento de pestañas, arrastre entre aplicaciones,
+menús y papelera con datos sintéticos. No se validaron borrados personales.
+
+La lectura privilegiada de volumen para MFT sigue pendiente. La lectura
+del diario sin privilegios pasó en la unidad NTFS local.
 El enlace simbólico real requería el privilegio 1314 en la sesión previa.
 En un entorno habilitado ejecutar
 
@@ -128,8 +218,8 @@ cargo test --test video -- --ignored
 Siguiente paso verificable en un volumen NTFS desechable con permisos.
 Asignar a IRAFILES_TEST_DRIVE la letra de ese volumen y ejecutar
 `cargo test --test ntfs journal_and_mft -- --ignored`. La prueba contrasta
-altas, renombrados y enlaces duros antes de activar reconciliación incremental.
+altas, renombrados y enlaces duros con la enumeración MFT opcional.
 Medir por separado SMB con desconexiones, caché fría y consultas equivalentes
-a Windows Search. El equipo solo ofreció recursos SMB especiales y la consulta
+a Windows Search. El equipo solo ofreció recursos SMB especiales. Se validó C$ en bucle local. La consulta
 de Windows Search limitada al repositorio no devolvió resultados. Los tiempos
 de Win32 no representan al Explorador completo.

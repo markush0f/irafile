@@ -4,15 +4,26 @@ Aplicación de escritorio en Rust y GPUI. El motor y la consola de la raíz
 siguen compilando sin descargar GPUI. La aplicación usa su propio manifiesto
 y su propio Cargo.lock.
 
-El título identifica la carpeta activa. El panel lateral empieza por los
-accesos rápidos. Debajo de la ruta, la barra de comandos permite abrir
-pestañas, copiar rutas, actualizar, ordenar, filtrar y mostrar los
-detalles de la selección. El puntero conserva la forma de flecha sobre
-los botones y el listado. El listado usa
-carpetas ámbar y distingue la selección por el color de fondo. Al abrir una pestaña
-aparece suavemente su icono. La pestaña activa se une a la barra de
-navegación mediante dos curvas. Al copiar aparece una marca de confirmación.
-Ambas transiciones duran 150 ms y se ejecutan una sola vez.
+![Vista de IraFiles con archivos de ejemplo](preview.png)
+
+## Apariencia y movimiento
+
+La línea violeta y turquesa identifica la pestaña activa. La selección
+se distingue por el fondo y una marca lateral. Los accesos rápidos y los
+iconos de archivos usan colores por tipo. Las columnas alinean los tamaños
+a la derecha. En ventanas estrechas, el botón + de las pestañas conserva
+la acción de abrir otra y la barra muestra el último tramo de la ruta.
+
+Las entradas de la paleta, los favoritos, la edición de ruta, el filtro,
+los detalles, el icono de pestaña nueva y la confirmación de copia de ruta
+duran 100 ms. La barra bajo la ruta aparece tras 180 ms de espera.
+Al arrastrar, una línea ámbar anticipa la apertura de la carpeta. La barra
+de una copia verificada muestra su progreso y cambia de color al pausar.
+
+Al iniciar, IraFiles respeta la preferencia de animaciones de Windows.
+Para cambiarla solo durante esta sesión, abre **Actions** con Ctrl + K,
+escribe **animations** y elige **Turn off animations** o **Turn on animations**.
+La selección, los avisos y el progreso de copia siguen visibles.
 
 ## Desarrollo con recarga automática
 
@@ -42,7 +53,8 @@ Visual Studio Build Tools con C++ y el SDK de Windows instalados, ejecutar
 El script localiza Visual Studio mediante vswhere. La primera compilación
 descarga y compila GPUI. Sin `-Run` solo se compila. El ejecutable de
 producción es `ui\target\release\irafiles-ui.exe`. Admite una ruta inicial
-y toma el directorio de trabajo si no se proporciona.
+y restaura la sesión al abrir sin argumentos. Si aún no hay sesión,
+usa la carpeta de trabajo. El parámetro -Folder tiene prioridad.
 
 En una consola de desarrollo x64 también se puede usar Cargo directamente.
 
@@ -55,28 +67,122 @@ cargo test --locked --manifest-path ui/Cargo.toml
 
 ## Manejo
 
+Abre **Actions** con Ctrl + K. Escribe parte del nombre en inglés y pulsa
+Intro para ejecutar la primera coincidencia. Escape cierra la paleta.
+La barra inferior muestra el estado, la selección y los errores.
+
 | Acción | Control |
 |---|---|
-| Abrir carpeta o archivo con la aplicación de Windows | Doble clic o Intro sobre una selección |
-| Seleccionar | Clic o flechas arriba y abajo |
-| Atrás y adelante | Alt + izquierda o derecha |
-| Subir | Alt + arriba o Retroceso fuera del editor |
-| Escribir una ruta absoluta | Ctrl + L y luego Intro |
-| Filtrar la carpeta actual | Ctrl + F |
-| Reemplazar el texto o pegar | Ctrl + A o Ctrl + V |
-| Salir de la edición o borrar el filtro | Escape |
-| Copiar ruta del elemento o de la carpeta | Ctrl + C fuera del editor |
-| Duplicar, cambiar y cerrar pestaña | Ctrl + T, Ctrl + Tab y Ctrl + W |
-| Recargar desde disco | F5 |
-| Ordenar por nombre o tamaño | Clic en Name o Size |
+| Abrir archivo o carpeta | Doble clic o Intro |
+| Seleccionar, alternar o ampliar rango | Clic, Ctrl + clic, Mayús + clic o flechas |
+| Seleccionar por rectángulo | Arrastrar desde el margen lateral del listado |
+| Seleccionar todo el listado filtrado | Ctrl + A |
+| Abrir carpeta en otra pestaña o cerrar pestaña | Botón central sobre la carpeta o pestaña |
+| Atrás y adelante | Botones laterales o Alt + izquierda/derecha |
+| Subir | Alt + arriba o Retroceso |
+| Editar ruta absoluta, también UNC | Ctrl + L, Tab para completar carpeta, Intro |
+| Abrir un segmento de ruta | Clic sobre el segmento |
+| Duplicar, cambiar, cerrar y recuperar pestaña | Ctrl + T, Ctrl + Tab, Ctrl + W, Ctrl + Mayús + T |
+| Reordenar pestañas | Arrastrar una pestaña sobre otra |
+| Mostrar dos pestañas a la vez | F6. Clic en la ruta del panel para activarlo |
+| Filtrar el nivel actual | Escribir directamente o Ctrl + F |
+| Indexar y buscar en el árbol actual | Ctrl + Mayús + F. Clic en el resultado para localizarlo |
+| Recargar carpeta y unidades | F5 |
+| Copiar, cortar, pegar y duplicar archivos | Ctrl + C, Ctrl + X, Ctrl + V, Ctrl + D |
+| Copiar la ruta activa | Ctrl + Mayús + C |
+| Crear archivo o carpeta | Ctrl + N o Ctrl + Mayús + N |
+| Renombrar selección | F2 |
+| Deshacer o rehacer renombrados y movimientos entre paneles | Ctrl + Z o Ctrl + Y |
+| Papelera o eliminación permanente | Supr o Mayús + Supr, con confirmación |
+| Menú de Windows y propiedades | Clic derecho y Alt + Intro |
+| Vista previa | Espacio. Cualquier tecla cierra la vista |
 
-La selección y el desplazamiento se conservan al cambiar de pestaña.
-El filtro busca subcadenas ignorando diferencias de mayúsculas ASCII.
-Se conservan los nombres nativos para navegar. Los campos editables son
-básicos, con escritura al final y reemplazo completo.
+El editor escribe al final. Ctrl + A prepara el reemplazo completo.
+El filtro local y el autocompletado ignoran el caso ASCII. La búsqueda
+recursiva muestra 200 rutas por página con Previous y Next. Consulta las
+notificaciones de Windows cada 450 ms. Si falla la vigilancia intenta un
+índice temporal estático. Para guardar una instantánea usa **Rebuild and
+replace saved search index** sobre una carpeta que no contenga la caché.
+Sustituye el único índice en %LOCALAPPDATA%\IraFiles\search.idx.
+**Search saved index** exige la misma raíz. Puede mostrar rutas antiguas.
 
-La ventana muestra iconos por tipo y evita abrir enlaces. Se requiere una
-acción explícita para lanzar un archivo con su asociación de Windows.
-La interfaz aún no expone operaciones de escritura, miniaturas, búsqueda
-recursiva ni monitorización automática. Usar F5 tras cambios externos.
-La validación de la RAM y los tiempos del motor no incluye el coste de GPUI.
+**Live NTFS search with USN Journal** abre una búsqueda en vivo separada.
+En NTFS compatible registra las referencias del árbol e invalida las ramas
+afectadas por el diario. Este paso aumenta el coste al abrir el buscador.
+El indicador USN confirma que está activo. Ante un fallo vuelve al escaneo
+completo. No requiere activar el diario ni cambia el índice guardado.
+
+## Análisis desde Ctrl + K
+
+- **Analyze folder space** muestra hasta 500 elementos por tamaño lógico,
+  con barras relativas al mayor. Los enlaces duros cuentan por ruta.
+- **Find duplicate contents** compara archivos no vacíos del árbol por
+  tamaño, CRC32 y contenido. Muestra hasta 500 rutas. No borra archivos.
+- **Compare files** compara archivos directos de ambos paneles por contenido.
+  **Copy all missing files** copia los ausentes del panel activo al otro.
+  No recorre subcarpetas, sustituye archivos ni elimina diferencias.
+  Ambas acciones trabajan con el flujo principal.
+- **Sync tree to other pane** sincroniza en una dirección. Abre otra carpeta
+  con F6 y elige el panel de origen. Se crean las subcarpetas ausentes,
+  incluso vacías, y se encolan copias verificadas de archivos ausentes.
+  Se omiten enlaces y destinos ocupados. No actualiza archivos distintos
+  de igual nombre ni elimina elementos del otro panel. La preparación
+  puede dejar directorios vacíos si falla. Usa árboles separados, estables
+  y de confianza. Solo se conserva el flujo de datos principal.
+
+## Archivos y transferencias
+
+- Arrastrar copia a una carpeta, pestaña o panel. Al mantener la selección
+  sobre una carpeta durante 750 ms, se abre. Acercarse al borde desplaza
+  el listado. Se aceptan rutas externas. Para copiar hacia otra aplicación,
+  mantener Alt al iniciar el arrastre.
+- Windows gestiona las transferencias ordinarias, los conflictos y las
+  opciones disponibles para omitir, reemplazar o conservar ambas copias.
+  La papelera depende de la unidad. Revisar las advertencias de Windows.
+- **Verified copy** copia archivos regulares al otro panel sin sobrescribir.
+  Verifica byte a byte el flujo principal. Omite marcas de tiempo, permisos
+  y flujos alternativos, incluida la información de procedencia de Internet.
+  Usar solo para datos de confianza. Cada lote tiene velocidad, progreso,
+  pausa, reanudación y cancelación. Los lotes se ejecutan en orden.
+  La barra indica por separado copia y verificación.
+  Cancelar deja intactos los archivos ya publicados.
+  El lote activo guarda sus rutas en %LOCALAPPDATA%\IraFiles\transfers.
+  Tras un error o cierre inesperado, abre los mismos paneles con el mismo
+  origen activo y elige **Retry interrupted copies** para recuperar un lote.
+  Si hay un temporal con registro, comprueba la identidad de origen y
+  temporal, compara el prefijo guardado y continúa desde su longitud real.
+  Antes de publicar comprueba de nuevo todo el flujo. Una discrepancia
+  detiene el reintento. Los archivos aún no iniciados se leen desde cero.
+  Cancelar de forma explícita descarta el temporal de la copia activa.
+  Omite destinos ocupados sin comprobar su contenido. No recupera lotes
+  en espera. Pueden quedar archivos temporales tras un cierre forzado.
+- F2 conserva la extensión. Para varios archivos, usar por ejemplo
+  **Foto-{n}-{name}** o **^IMG_ => Viaje_** para sustituir mediante regex.
+  F2 muestra los primeros 100 nombres previstos. Se comprueban todos los
+  destinos antes de empezar. **Move selected files** mueve archivos
+  regulares al otro panel en el mismo volumen. Ctrl + Z/Y comprueba la
+  identidad de cada origen y conserva los pasos pendientes si hay un error.
+  Al cerrar normalmente se guardan hasta 50 lotes por pila en session.json.
+  El historial es global, incluso al abrir con una ruta explícita.
+  No se deshacen operaciones del Shell.
+- **Compress ZIP** crea un archivo nuevo. **Extract ZIP** toma el primer
+  archivo seleccionado y crea una carpeta con sufijo .extracted. Se
+  rechazan enlaces y rutas no válidas. Trabajar en carpetas de confianza
+  con espacio suficiente. El límite por ZIP es de 100.000 entradas y 16 GiB extraídos.
+- Ctrl + V también guarda imágenes compatibles con la extensión correspondiente.
+  **Open with** abre el selector de Windows. **Terminal here** abre PowerShell.
+
+## Vista y sesión
+
+En Actions se eligen List, Grid o Details, tamaño de iconos, extensiones,
+ocultos, orden por fecha de modificación o extensión y ancho y posición de
+las columnas Type y Size. Name y Size también están en la barra superior.
+Grid pide miniaturas a Windows para las filas visibles. Espacio presenta
+hasta 64 KiB de texto, una imagen, la primera página de un PDF u ocho
+fotogramas sin audio. La disponibilidad depende del formato y los códecs.
+
+El botón Favorite añade o retira la carpeta actual. Las pestañas, el
+panel secundario, los favoritos y el historial de renombrados y movimientos se guardan en
+%LOCALAPPDATA%\IraFiles\session.json al cerrar. Las vistas y el
+desplazamiento se recuerdan por carpeta dentro de cada pestaña durante
+la sesión. El archivo de sesión contiene rutas locales sin cifrar.

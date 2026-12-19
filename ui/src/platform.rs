@@ -95,3 +95,16 @@ pub fn open_file(path: &Path) -> Result<(), String> {
         Err(format!("Windows could not open this file ({status})"))
     }
 }
+
+/// Honor the user's Windows visual effects preference at startup.
+pub fn animations_enabled() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut enabled = 0i32;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL to this live stack slot.
+    let ok = unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0)
+    };
+    ok != 0 && enabled != 0
+}

@@ -12,20 +12,71 @@ dependen de GPUI. La aplicación usa GPUI 0.2.2 para dibujar la ventana y
 una lista virtualizada. Usa windows-sys para resolver carpetas conocidas,
 enumerar letras de unidad y abrir archivos mediante su asociación nativa.
 
-Cada pestaña conserva una vista Arc, su historial, desplazamiento, filtro,
-orden y selección. Al navegar se descarta la tarea anterior. Las consultas
-de apertura y filtrado usan las colas del motor. Engine::filter_folder
-devuelve posiciones de la vista original, conserva los grupos por tipo y
-permite ordenar por nombre o tamaño. El filtro solo afecta al nivel visible
-y acepta subcadenas con plegado ASCII. Si cambia mientras hay una petición
-en curso se descarta el resultado anterior y se calcula la última petición.
-Solo se construyen elementos gráficos para el intervalo de filas solicitado.
+Cada pestaña conserva un listado Arc, historial y selección por índices
+de la vista filtrada. Engine::folder_view devuelve posiciones del listado,
+mantiene grupos por tipo y añade orden por extensión y modificación.
+Solo consulta metadatos adicionales para fecha u ocultos. El filtro
+local usa subcadenas con plegado ASCII. Se descartan resultados obsoletos.
+Las vistas de lista, detalles y cuadrícula virtualizan filas. El segundo
+panel utiliza otra pestaña. Watch invalida la caché y el refresco vuelve
+a localizar selecciones por ruta nativa. F5 permite la recarga manual.
+Las rutas UNC usan la cola remota. Una unidad mapeada puede usar la local.
 
-La ventana no expone escrituras. La activación explícita de archivos
-regulares llama a ShellExecuteW en otro hilo. Las rutas de navegación son
-nativas. Los campos editables y el portapapeles usan texto de presentación.
-Las unidades UNC usan la política remota del motor. Una letra de unidad
-mapeada puede usar la cola local. La recarga por F5 invalida las cachés.
+GPUI reutiliza la composición del lateral y la cabecera mediante dos vistas
+en caché. Los cambios de navegación, edición y configuración invalidan las
+vistas afectadas. Seleccionar filas o abrir la vista previa conserva ambas.
+La cabecera mide 149 px y el lateral 192 px. Al cambiar las dimensiones
+internas hay que mantener sincronizados esos límites. Los indicadores
+de espera y arrastre aprovechan los fotogramas de las operaciones activas.
+La selección y el desplazamiento no inician animaciones por fila.
+
+La búsqueda recursiva usa Engine::track y update cada 450 ms mientras
+está abierta. Un cambio vuelve a escanear el árbol y reinicia la consulta.
+Si falla la vigilancia, intenta una instantánea temporal sin vigilancia.
+Engine::search_page omite coincidencias antes de construir rutas. Pide 201
+para mostrar 200 y decidir si hay otra página. Avanzar vuelve a recorrer
+las coincidencias previas. La paleta permite reconstruir y abrir un índice
+dedicado en el perfil local. La carga comprueba raíz y formato. Los índices
+guardados pueden estar obsoletos y no se usan para autorizar escrituras.
+
+Las miniaturas usan Engine::thumbnail. La vista
+previa decodifica PDF y vídeo en hilos WinRT. La interfaz usa windows para
+COM y WinRT, image para los fotogramas de GPUI, zip para archivos comprimidos,
+regex para plantillas, serde_json y tempfile para persistir rutas UTF-16
+mediante sustitución de un archivo temporal.
+
+La activación explícita de archivos regulares usa ShellExecuteW. Menús,
+portapapeles, arrastre externo, papelera y copias ordinarias dependen del
+Shell. Las operaciones IFileOperation usan su propio apartamento OLE.
+Los diálogos y las garantías de Windows pueden variar por volumen.
+La cola usa operations::copy_resumable. Cada pasada informa
+de bytes y permite cancelar. La cola procesa un lote a la vez. Antes de
+copiar guarda un manifiesto de rutas UTF-16 en el perfil local. Al reintentar
+exige los mismos paneles y valida componentes nativos bajo ambas raíces.
+Un registro auxiliar identifica el archivo en curso y su temporal.
+Se comprueba el prefijo y se continúa desde el último byte conservado.
+Los archivos ya presentes se omiten sin verificarlos. No hay recuperación
+automática ni limpieza automática de temporales tras una caída.
+
+Los lotes de renombrado y movimiento entre paneles conservan inversas.
+Se comprueban volumen, ID de 128 bits y fecha de creación en el mismo
+handle que ejecuta el movimiento sin reemplazo. Un sistema de archivos
+sin FileIdInfo utilizable puede rechazar el lote. La identidad no prueba
+que el contenido sea idéntico. Son operaciones parciales en directorios
+de confianza. Al cerrar se guardan las últimas 50 acciones de cada pila,
+pestañas y favoritos. La sesión local se presupone de confianza.
+
+ZIP prepara un destino temporal y limita la extracción a 100.000 entradas
+y 16 GiB en total. Verifica los bytes extraídos por archivo. El límite
+de entradas se comprueba después de leer el directorio central.
+
+El módulo insights agrupa tamaños lógicos por ruta y detecta duplicados
+por tamaño, CRC32 y comparación exacta del flujo principal. Puede contar
+enlaces duros varias veces. La comparación entre paneles se limita al nivel
+actual. La sincronización recursiva unidireccional crea directorios
+ausentes, omite enlaces y pasa los archivos nuevos a la cola verificada.
+Requiere ancestros de confianza y rutas estables. Preparar directorios y
+copiar archivos son fases independientes, sin reversión del árbol.
 
 Consulta el [plan de desarrollo](ROADMAP.md) para ver el orden de trabajo y
 las [instrucciones del repositorio](AGENTS.md) para validar cambios.

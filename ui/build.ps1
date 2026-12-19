@@ -102,7 +102,11 @@ try {
     if ($Watch) {
         Invoke-WatchedBuild
     } elseif ($Run) {
-        cargo run @arguments -- $start
+        if ($PSBoundParameters.ContainsKey('Folder')) {
+            cargo run @arguments -- $start
+        } else {
+            cargo run @arguments
+        }
     } else {
         cargo build @arguments
     }

@@ -123,11 +123,29 @@ mantienen separadas de la interfaz gráfica.
 
 ## Aplicación de escritorio
 
-La [primera ventana GPUI](ui/README.md) incluye navegación por pestañas,
-historial, accesos rápidos, filtro del nivel actual, lista virtualizada
-y ordenación por nombre y tamaño. La barra de comandos reúne las acciones
-de navegación y los detalles de la selección. Se revisaron la vista compacta sin marca
-y la alternancia entre pestañas. Hay transiciones al abrir pestañas y copiar.
-Falta validar el foco y la selección a distintas escalas,
-medir presentación y desplazamiento y exponer búsqueda recursiva,
-miniaturas y operaciones de escritura con sus correspondientes garantías.
+La [aplicación GPUI](ui/README.md) integra la selección múltiple, pestañas
+y doble panel, arrastre, filtros e índice recursivo bajo demanda, vistas
+virtualizadas, miniaturas, vista previa, vigilancia, paleta y sesión local.
+Incluye creación, renombrado por lotes con historial, ZIP, comandos del
+Shell y copia verificada entre paneles.
+
+La interfaz incorpora transiciones breves, controles adaptados a ventanas
+estrechas y caché de navegación. Se midió el despacho de teclas con
+una ventana visible y 1.000 entradas. Véanse las [mediciones](benchmarks/README.md).
+
+Integrados el historial de renombrados y movimientos con identidad,
+la cola de copia verificada con reintento manual, las cuotas ZIP, las búsquedas
+paginadas y las instantáneas explícitas. La paleta incluye análisis de espacio,
+duplicados, comparación y copia de archivos ausentes del nivel actual.
+
+El modo USN en vivo actualiza ramas por referencia en NTFS. La sincronización
+recursiva crea carpetas y copia archivos ausentes al otro panel. Un lote
+interrumpido puede reanudar su archivo tras comparar el prefijo guardado.
+Se probó una terminación de proceso. El medidor de ventana registra GPU
+3D y cambios visibles durante desplazamiento y apertura de la paleta.
+
+Validada la sincronización por SMB 3.1.1 local. Se simularon cambio de
+diario, cursor caducado, pérdida de bloques y registro truncado.
+Pendientes rotación real, pérdida de alimentación, varias instancias y
+desconexión SMB entre equipos. Repetir la medición a otras escalas y contrastar
+los cambios visibles con eventos de presentación cuando haya permisos.

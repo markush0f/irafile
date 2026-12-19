@@ -1,5 +1,125 @@
 # Referencia de rendimiento de IraFiles
 
+## Validación del 19 de diciembre de 2026
+
+Las pruebas de SMB local y recuperación de [STATUS.md](../STATUS.md)
+comprueban integridad. No estiman rendimiento de una red física.
+En el ejemplo release sobre src, con 12 entradas, una ronda previa y 31
+repeticiones, el listado ordenado con tamaños dio 32,2 µs de mediana y
+48,5 µs de p95. Sin control de unidad física, caché del sistema ni carga.
+
+Dos ejecuciones rápidas de cargo bench sobre el mismo código de producción.
+Valores en µs, mediana / p95. Las alertas comparan el escáner con la
+biblioteca estándar dentro de cada ejecución.
+
+| Caso | Tanda | Biblioteca estándar | Escáner |
+|---|---:|---:|---:|
+| Básico, 100 entradas | 1 | 66,5 / 76,4 | 68,5 / 162,7 |
+| Básico, 100 entradas | 2 | 65,9 / 76,7 | 57,8 / 66,8 |
+| Tamaños, carpeta vacía | 1 | 29,8 / 33,4 | 27,1 / 41,3 |
+| Tamaños, carpeta vacía | 2 | 46,4 / 70,2 | 26,5 / 39,5 |
+
+El exceso de p95 de la primera tanda no se repitió. Las cifras no bastan
+para atribuir una regresión a esta entrega de pruebas.
+
+## Ventana y GPU del 18 de diciembre de 2026
+
+[Serie completa verificada](2026-12-18/window-checked.csv) con la versión
+release de IraFiles en Windows, RTX 4060 y controlador 621.47. Ventana de
+1080 × 694, dos carpetas temporales locales en NTFS, caché caliente.
+Cada una contenía 1.000 archivos de texto. La sincronización añadió el
+subdirectorio de prueba. En cada caso se ejecutaron cinco tandas de dos
+segundos. Cada columna muestra la mediana de las cinco cifras por tanda.
+
+| Caso | Cambios visibles/s | Intervalo mediano, ms | p95, ms | GPU 3D del proceso |
+|---|---:|---:|---:|---:|
+| Reposo | 0 | — | — | 0,00 % |
+| Desplazamiento con animaciones | 89,25 | 11,110 | 13,421 | 2,42 % |
+| Desplazamiento sin animaciones | 89,76 | 11,112 | 13,157 | 2,72 % |
+| Paleta con animaciones | 24,90 | 11,214 | 199,683 | 2,76 % |
+| Paleta sin animaciones | 4,99 | 200,075 | 210,950 | 2,69 % |
+
+El ejemplo Rust [window_probe](../ui/examples/window_probe.rs) envía
+mensajes Win32 a una instancia con perfil temporal. Abre F6, busca por
+USN, sincroniza y comprueba contenido, directorio vacío y conflicto.
+Abre F2 y cancela. Para desplazar envía una muesca de rueda por muestra,
+alternando dirección entre tandas. En la paleta alterna abrir y cerrar
+cada 200 ms. Sus intervalos incluyen las pausas programadas. El caso sin
+animaciones muestra diez cambios en dos segundos, como se esperaba.
+
+Muestrea 160 × 320 píxeles de la lista después de DwmFlush. Cuenta cambios
+del contenido visible y calcula mediana y p95 por rango más próximo entre
+cambios consecutivos. Puede perder fotogramas entre muestras. El trazado
+DXGI se denegó por permisos. Estas cifras no equivalen a FPS presentados,
+latencia de entrada ni una prueba del objetivo de 120 FPS. La GPU procede
+del contador PDH GPU Engine, porcentaje de utilización 3D del PID por tanda.
+La carga externa y el orden fijo pueden influir. Al desactivar animaciones
+el p95 de desplazamiento bajó 0,264 ms y la GPU mediana subió 0,30 puntos.
+La diferencia no basta para atribuir un efecto causal.
+
+Se conserva la [primera serie](2026-12-18/window.csv) fuera del resumen.
+En la quinta tanda de scroll_toggled cambió la carpeta activa. Se descartó
+esa serie completa y se añadió una comprobación del título antes de enviar
+mensajes y capturar la ventana.
+
+Para reproducir en una consola de desarrollo x64 desde la raíz, dejar la
+ventana visible y sin interacción externa durante un minuto. El directorio
+de salida debe ser nuevo. El ejemplo deja capturas y CSV en esa ruta.
+La primera fase respeta la configuración de Windows. La segunda la invierte
+solo en la sesión de prueba. En esta máquina comenzó con animaciones activas.
+
+```powershell
+cargo build --release --locked --manifest-path ui/Cargo.toml
+cargo build --release --locked --manifest-path ui/Cargo.toml --example window_probe
+ui\target\release\examples\window_probe.exe target\window-new
+```
+
+## Validación funcional del 18 de diciembre de 2026
+
+Se ejecutaron las dos variantes rápidas de cargo bench y el ejemplo release
+sobre src. Tras una pasada de calentamiento, el listado ordenado con
+tamaños de 12 entradas en 31 repeticiones dio una mediana
+de 35 µs y un p95 de 62,8 µs. Tras integrar la recuperación y USN,
+la repetición dio 32,2 µs y 45,6 µs respectivamente. Es una comprobación de funcionamiento.
+Cambió el contenido de src y no se controlaron caché, unidad ni carga
+concurrente. No permite atribuir mejoras ni regresiones a esta entrega.
+
+Las mediciones de ventana siguientes son anteriores a la cola y la búsqueda
+en vivo. Para repetirlas hay que separar el reposo del buscador abierto,
+el coste de refrescar un árbol y la presentación de fotogramas durante el
+desplazamiento. La paginación vuelve a evaluar el prefijo de coincidencias.
+
+## Interacción de la ventana GPUI en Windows
+
+Comparación de dos ejecutables release, antes de los cambios visuales y
+tras añadir caché de navegación. Se usó una ventana visible de 1080 × 694,
+la misma carpeta temporal de 1.000 archivos de texto de 11 bytes, NTFS
+local sobre SSD NVMe, con caché caliente tras abrir la carpeta y ensayar
+las teclas. Animaciones habilitadas. Veinte tandas por caso, primero el
+ejecutable anterior y luego el actualizado, sin controlar otras cargas.
+
+El medidor temporal en Rust usó SendMessageTimeoutW para enviar pulsación
+y liberación a la ventana. Sumó el tiempo de ambas llamadas por tecla
+sin incluir las pausas. Para el proceso completo tomó los ciclos con
+QueryProcessCycleTime y la CPU con GetProcessTimes, incluyendo las pausas.
+Las tablas muestran mediana y p95 por rango más próximo, posiciones 10 y
+19. Los CSV conservan las tandas en orden, con CPU en ms, despacho en µs y
+ciclos. El tiempo de despacho no equivale al tiempo hasta ver el resultado.
+
+| Caso | [Antes](2026-12-16/ui-motion-before.csv) despacho ms | [Después](2026-12-16/ui-motion-after.csv) despacho ms | Antes, millones de ciclos | Después, millones de ciclos |
+|---|---:|---:|---:|---:|
+| Reposo, 300 ms | — | — | 10,45 / 11,27 | 10,03 / 11,56 |
+| 10 pares abajo y arriba, pausa de 24 ms por tecla | 35,97 / 37,84 | 26,77 / 28,06 | 126,91 / 134,39 | 107,65 / 111,69 |
+| Dos F6, pausa de 200 ms por tecla | 4,01 / 4,53 | 2,73 / 3,19 | 25,39 / 28,47 | 24,05 / 26,46 |
+| F2, Esc, Espacio, Esc, pausa de 180 ms por tecla | 7,09 / 7,84 | 4,87 / 5,46 | 50,67 / 52,82 | 43,56 / 45,85 |
+
+Se descartó animar los paneles completos de renombrado y vista previa
+porque aumentaban los ciclos por tanda. El p95 de ciclos en reposo subió
+un 2,6 %. El p95 de CPU de reposo y diálogos aumentó un intervalo de
+15,625 ms en una medición de resolución gruesa. No se midieron GPU,
+fotogramas presentados, la paleta animada ni scroll sostenido. Las cifras
+no son comparables con los tiempos de listado del motor.
+
 ## Copia verificada · 16 de diciembre de 2026
 
 `cargo bench --bench engine --features profile-memory -- --copy --full`
