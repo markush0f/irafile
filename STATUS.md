@@ -6,6 +6,15 @@ en [benchmarks](benchmarks/README.md).
 
 ## Estado
 
+- Panel derecho de vista previa disponible con Espacio, Ctrl + K o el botón
+  junto al filtro. El Markdown usa pulldown-cmark y el código usa syntect.
+  Los informes conservan su vista completa. Pasaron formato, Clippy, las
+  18 pruebas de UI y la compilación release. Se comprobó con capturas directas
+  la navegación entre Markdown, PNG y Rust, el cierre con Esc y el ancho
+  mínimo. La prueba general `window_probe` con `IRA_SMOKE_ONLY=1` pasó
+  al repetirla tras fallos de captura por oclusión y creación del mapa de
+  bits. Queda medir el desplazamiento con documentos de 64 KiB resaltados.
+
 - Fase de sincronización, recuperación e índice en vivo. Ctrl + K ofrece
   **Live NTFS search with USN Journal**. El modo opcional lee el diario V2
   sin elevación y actualiza las ramas afectadas, incluidos enlaces duros.
@@ -64,8 +73,10 @@ en [benchmarks](benchmarks/README.md).
   recuperar los pasos completados de un lote parcial. No hay reversión
   general de acciones de Windows ni de borrados permanentes.
 - La búsqueda recursiva crea un índice bajo demanda para el árbol elegido
-  y muestra 200 resultados por página. Espacio presenta una imagen, 64 KiB
-  de texto, la primera página PDF u ocho fotogramas de vídeo. Las vistas
+  y muestra 200 resultados por página. Espacio alterna el panel derecho
+  de solo lectura. Sigue la selección a los 120 ms y muestra Markdown,
+  código resaltado o texto hasta 64 KiB, una imagen, la primera página
+  PDF u ocho fotogramas de vídeo. Las vistas
   de carpeta se recuerdan durante la sesión. Las pestañas y los favoritos
   se restauran al arrancar sin ruta explícita.
 

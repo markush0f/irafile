@@ -100,7 +100,7 @@ La barra inferior muestra el estado, la selección y los errores.
 | Deshacer o rehacer renombrados y movimientos entre paneles | Ctrl + Z o Ctrl + Y |
 | Papelera o eliminación permanente | Supr o Mayús + Supr, con confirmación |
 | Menú de Windows y propiedades | Clic derecho y Alt + Intro |
-| Vista previa | Espacio. Cualquier tecla cierra la vista |
+| Alternar vista previa derecha | Espacio o botón junto al filtro. Esc cierra el panel |
 
 El editor escribe al final. Ctrl + A prepara el reemplazo completo.
 El filtro local y el autocompletado ignoran el caso ASCII. La búsqueda
@@ -182,9 +182,23 @@ completo. No requiere activar el diario ni cambia el índice guardado.
 En Actions se eligen List, Grid o Details, tamaño de iconos, extensiones,
 ocultos, orden por fecha de modificación o extensión y ancho y posición de
 las columnas Type y Size.
-Grid pide miniaturas a Windows para las filas visibles. Espacio presenta
-hasta 64 KiB de texto, una imagen, la primera página de un PDF u ocho
-fotogramas sin audio. La disponibilidad depende del formato y los códecs.
+Grid pide miniaturas a Windows para las filas visibles.
+
+### Vista previa derecha
+
+Selecciona un archivo y pulsa **Espacio**. El panel sigue la selección con
+las flechas o el ratón y permite desplazarse por el documento. **Esc**, la
+cruz o **Espacio** lo cierran. Mientras está abierto, la lista oculta las
+columnas de tipo y tamaño para dejar sitio a los nombres.
+
+![Markdown y código en el panel derecho](preview-markdown.png)
+
+Markdown muestra títulos, listas, citas, énfasis y bloques de código. Los
+lenguajes reconocidos tienen resaltado de sintaxis. El visor no modifica
+los archivos, ejecuta HTML ni descarga recursos externos. El texto se limita
+a los primeros 64 KiB. Las líneas de más de 2048 bytes desactivan el
+resaltado del bloque. También se muestran imágenes, la primera página de
+un PDF u ocho fotogramas sin audio según los códecs disponibles.
 
 El botón Favorite añade o retira la carpeta actual. Las pestañas, el
 panel secundario, los favoritos y el historial de renombrados y movimientos se guardan en
