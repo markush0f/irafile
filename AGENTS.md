@@ -2,6 +2,24 @@
 
 Estas instrucciones se aplican a todo el repositorio. Responde en español.
 
+## Inicio automático de cada sesión
+
+Desde el primer turno, sin esperar una petición del usuario, sigue estos pasos
+salvo indicación suya en contrario.
+
+1. Lee las versiones locales de [Ponytail](.agents/skills/ponytail/SKILL.md)
+   y [Caveman](.agents/skills/caveman/SKILL.md). Aplica Ponytail en modo
+   `full` al programar y revisar. Usa Caveman para responder en español
+   con la conclusión primero. Conserva los riesgos, las garantías de integridad
+   y los resultados de validación.
+2. Usa `ctx_resume` de Context Mode una vez al inicio. Si ya se ejecutó,
+   aprovecha el resumen. Usa `ctx_execute` para analizar salidas extensas
+   y `ctx_search` para recuperar detalles.
+3. Usa [RTK](RTK.md) en los comandos compatibles. En las comprobaciones
+   iniciales invoca RTK directamente, incluso si el hook aún no está activo.
+   Si falta alguna herramienta, continúa con los recursos disponibles
+   e indica la limitación.
+
 ## Continuidad entre sesiones
 
 Al comenzar una sesión en este repositorio
@@ -9,7 +27,7 @@ Al comenzar una sesión en este repositorio
 1. Lee [STATUS.md](STATUS.md) para localizar la tarea pendiente y las limitaciones.
 2. Consulta [ROADMAP.md](ROADMAP.md) y [ARCHITECTURE.md](ARCHITECTURE.md)
    para comprobar el alcance y los criterios de cierre.
-3. Ejecuta `git status --short --branch` y `git log -5 --oneline`. Revisa los
+3. Ejecuta `rtk git status --short --branch` y `rtk git log -5 --oneline`. Revisa los
    cambios locales antes de editar. Si el resumen está desactualizado, contrástalo
    con el código y Git sin sobrescribir trabajo ajeno.
 4. Da prioridad al encargo actual. Si el usuario pide continuar, retoma el
@@ -111,3 +129,5 @@ archivos personales para probar operaciones destructivas.
 Revisa el estado y el diff antes de confirmar cambios. Conserva Cargo.lock
 en el repositorio. Excluye target, las rutas locales de Visual Studio en
 .cargo/config.toml y los datos temporales de las pruebas.
+
+@RTK.md

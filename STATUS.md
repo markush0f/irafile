@@ -80,6 +80,25 @@ en [benchmarks](benchmarks/README.md).
   de carpeta se recuerdan durante la sesión. Las pestañas y los favoritos
   se restauran al arrancar sin ruta explícita.
 
+- Las cuatro preferencias se cargan desde `~/.codex/AGENTS.md`. RTK OSS
+  1.4.0 usa el hook global junto a Context Mode. Se retiró el duplicado
+  de IraFiles. Se verificaron SHA-256, JSON, `rtk git status` y la reescritura
+  de `git status` en un evento simulado. El inicio usa RTK directamente
+  para consultar estado e historial. Ambos comandos pasaron. Queda validar
+  la reescritura automática en una sesión nueva tras aceptar el hook si
+  Codex lo solicita.
+
+- Se incorporó [Ponytail](.agents/skills/ponytail/SKILL.md) al agente del
+  repositorio para simplificar los cambios sin reducir la validación.
+  Se comprobó la definición local y su licencia MIT (revisión `c018488`).
+  Codex ya reconoce `$ponytail` en el catálogo del proyecto.
+- Se configuró [Caveman](.agents/skills/caveman/SKILL.md) para respuestas
+  breves en español. La revisión local `c5fea1e` difiere de la global,
+  que se conserva intacta. Se verificaron la definición y las licencias.
+  El inicio lee ambas habilidades por ruta local para evitar ambigüedades.
+- Context Mode pasó las comprobaciones de MCP, proyecto, índice y hooks.
+  Se recuperó el resumen al inicio y se aplicaron las instrucciones locales.
+
 - `ui/build.ps1 -Watch` compila en debug y abre una copia temporal de la
   aplicación. Al cambiar una fuente o un manifiesto, recompila y sustituye
   la ventana solo si Cargo termina correctamente. Se verificaron dos
