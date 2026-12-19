@@ -91,6 +91,34 @@ fn selection_outline() -> Div {
         .border_color(rgb(WHITE))
 }
 
+fn selection_mark(seq: u64, animate: bool) -> AnyElement {
+    let mark = selection_outline();
+    if !animate {
+        return mark.into_any_element();
+    }
+    mark.with_animation(
+        ("select-outline", seq),
+        Animation::new(std::time::Duration::from_millis(60)).with_easing(|t| 1. - (1. - t).powi(3)),
+        |view, t| view.opacity(0.35 + 0.65 * t),
+    )
+    .into_any_element()
+}
+
+fn drop_pulse(seq: u64) -> AnyElement {
+    div()
+        .absolute()
+        .inset_0()
+        .border_1()
+        .border_color(rgb(GOLD))
+        .with_animation(
+            ("drop-pulse", seq),
+            Animation::new(std::time::Duration::from_millis(140))
+                .with_easing(|t| 1. - (1. - t).powi(3)),
+            |view, t| view.opacity(1. - t),
+        )
+        .into_any_element()
+}
+
 fn side_mark() -> Div {
     div()
         .absolute()
@@ -108,6 +136,37 @@ fn underline() -> Div {
         .right_0()
         .h(px(1.))
         .bg(rgb(WHITE))
+}
+
+fn tab_underline(seq: u64, enabled: bool) -> AnyElement {
+    if !enabled || seq == 0 {
+        return underline().into_any_element();
+    }
+    div()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .h(px(1.))
+        .bg(rgb(WHITE))
+        .with_animation(
+            ("tab-line", seq),
+            Animation::new(std::time::Duration::from_millis(80))
+                .with_easing(|t| 1. - (1. - t).powi(3)),
+            |view, t| view.w(relative(0.35 + 0.65 * t)).opacity(0.35 + 0.65 * t),
+        )
+        .into_any_element()
+}
+
+fn tab_enter(view: Div, id: u64, enabled: bool) -> AnyElement {
+    if !enabled {
+        return view.into_any_element();
+    }
+    view.with_animation(
+        ("tab-open", id),
+        Animation::new(std::time::Duration::from_millis(90)).with_easing(|t| 1. - (1. - t).powi(3)),
+        |view, t| view.opacity(t).top(px(4. * (1. - t))),
+    )
+    .into_any_element()
 }
 
 fn row() -> Div {
@@ -248,7 +307,7 @@ impl Explorer {
                     .min_h_0()
                     .overflow_y_scroll()
                     .px(px(11.))
-                    .child(heading("QUICK ACCESS").mt(px(20.)))
+                    // .child(heading("QUICK ACCESS").mt(px(20.)))
                     .child(self.places(&self.pins, "pin", cx))
                     .child(enter(
                         self.places(&self.favorites, "favorites", cx),
@@ -305,15 +364,22 @@ impl Explorer {
                     .gap(px(10.))
                     .children(self.tabs.iter().enumerate().map(|(i, t)| {
                         let active = i == self.active;
-                        row()
+                        let item = row()
                             .w(px(178.))
                             .relative()
                             .h_full()
                             .flex_shrink_0()
                             .px(px(4.))
                             .when(active, |s| {
-                                s.font_weight(FontWeight::SEMIBOLD).child(underline())
+                                s.font_weight(FontWeight::SEMIBOLD)
+                                    .child(tab_underline(self.tab_switch, self.motion))
                             })
+                            .when_some(
+                                self.drop_pulse
+                                    .as_ref()
+                                    .filter(|(p, _)| self.motion && p == &t.root),
+                                |s, (_, seq)| s.child(drop_pulse(*seq)),
+                            )
                             .child(
                                 destination(
                                     button(("tab", i), Action::Switch(i), cx),
@@ -347,7 +413,8 @@ impl Explorer {
                                         .size(px(22.))
                                         .child(icon("\u{e711}", MUTED, 10.)),
                                 )
-                            })
+                            });
+                        tab_enter(item, t.id, self.motion && self.opened_tab == Some(t.id))
                     })),
             )
             .child(tool("add", "\u{e710}", Action::NewTab, true, cx))
@@ -566,7 +633,19 @@ impl Explorer {
             .px(px(12.))
             .gap(px(6.))
             .when(grid, |s| s.flex_col().justify_center())
-            .when(selected, |s| s.child(selection_outline()))
+            .when(selected, |s| {
+                let animate = self.motion
+                    && self.select_motion.animate
+                    && pane == self.active
+                    && t.selected == Some(i);
+                s.child(selection_mark(self.select_motion.seq, animate))
+            })
+            .when_some(
+                self.drop_pulse
+                    .as_ref()
+                    .filter(|(p, _)| self.motion && p == &entry.path),
+                |s, (_, seq)| s.child(drop_pulse(*seq)),
+            )
             .when_some(
                 self.hover
                     .as_ref()

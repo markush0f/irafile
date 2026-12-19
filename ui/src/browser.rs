@@ -1,6 +1,9 @@
 use gpui::UniformListScrollHandle;
 use irafiles::Watch;
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Layout {
@@ -51,6 +54,7 @@ struct Filter {
 }
 
 pub struct Tab {
+    pub id: u64,
     pub root: PathBuf,
     pub back: Vec<PathBuf>,
     pub forward: Vec<PathBuf>,
@@ -76,6 +80,7 @@ pub struct Tab {
 impl Tab {
     pub fn new(root: PathBuf, engine: &Engine) -> Self {
         let mut tab = Self {
+            id: NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed),
             root,
             back: vec![],
             forward: vec![],

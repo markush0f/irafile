@@ -35,6 +35,32 @@ enum Edit {
     Confirm(Command),
 }
 
+// Suppress selection fade during held-key repeats so GPUI stays idle-friendly.
+const SELECT_REPEAT_WINDOW: std::time::Duration = std::time::Duration::from_millis(80);
+
+#[derive(Default)]
+struct SelectMotion {
+    last: Option<std::time::Instant>,
+    seq: u64,
+    animate: bool,
+}
+
+impl SelectMotion {
+    fn record(&mut self, now: std::time::Instant) -> bool {
+        let rapid = self
+            .last
+            .is_some_and(|prev| now.saturating_duration_since(prev) < SELECT_REPEAT_WINDOW);
+        self.last = Some(now);
+        if rapid {
+            self.animate = false;
+        } else {
+            self.seq = self.seq.wrapping_add(1).max(1);
+            self.animate = true;
+        }
+        self.animate
+    }
+}
+
 struct Explorer {
     rail: Entity<view::Navigation>,
     header: Entity<view::Navigation>,
@@ -62,6 +88,10 @@ struct Explorer {
     active: usize,
     title_root: PathBuf,
     motion: bool,
+    opened_tab: Option<u64>,
+    tab_switch: u64,
+    drop_pulse: Option<(PathBuf, u64)>,
+    select_motion: SelectMotion,
     busy_since: Option<std::time::Instant>,
     copied: bool,
     show_details: bool,
@@ -165,6 +195,10 @@ impl Explorer {
             active: 0,
             title_root: root,
             motion: platform::animations_enabled(),
+            opened_tab: None,
+            tab_switch: 0,
+            drop_pulse: None,
+            select_motion: SelectMotion::default(),
             busy_since: None,
             copied: false,
             show_details: false,
@@ -274,9 +308,11 @@ impl Explorer {
                 tab.refresh(&self.engine);
             }
             Action::NewTab => {
-                let root = tab.root.clone();
-                self.tabs.push(Tab::new(root, &self.engine));
+                let created = Tab::new(tab.root.clone(), &self.engine);
+                self.opened_tab = Some(created.id);
+                self.tabs.push(created);
                 self.active = self.tabs.len() - 1;
+                self.tab_switch = self.tab_switch.wrapping_add(1).max(1);
             }
             Action::Close(i) => {
                 if self.tabs.len() == 1 {
@@ -339,7 +375,13 @@ impl Explorer {
                 tab.view.sort = sort;
                 tab.refilter(&self.engine);
             }
-            Action::Select(i, ctrl, shift) => tab.select(i, ctrl, shift),
+            Action::Select(i, ctrl, shift) => {
+                let before = tab.selected;
+                tab.select(i, ctrl, shift);
+                if tab.selected != before {
+                    self.select_motion.record(std::time::Instant::now());
+                }
+            }
             Action::All => {
                 if !tab.busy() && tab.len() > 0 {
                     tab.select(0, false, false);
@@ -352,8 +394,11 @@ impl Explorer {
                 }
             }
             Action::Tab(path) => {
-                self.tabs.push(Tab::new(path, &self.engine));
+                let created = Tab::new(path, &self.engine);
+                self.opened_tab = Some(created.id);
+                self.tabs.push(created);
                 self.active = self.tabs.len() - 1;
+                self.tab_switch = self.tab_switch.wrapping_add(1).max(1);
             }
             Action::MoveTab(from, to) => {
                 self.side = None;
@@ -457,7 +502,14 @@ impl Explorer {
                     }));
                 }
             }
-            Action::DropFiles(paths, to) => self.transfer(Command::Transfer, paths, to),
+            Action::DropFiles(paths, to) => {
+                let next = self
+                    .drop_pulse
+                    .as_ref()
+                    .map_or(1, |(_, n)| n.wrapping_add(1).max(1));
+                self.drop_pulse = Some((to.clone(), next));
+                self.transfer(Command::Transfer, paths, to);
+            }
             Action::Activate(i) => {
                 if tab.busy() {
                     return;
@@ -710,4 +762,24 @@ fn main() {
         .expect("Failed to open IraFiles");
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+mod motion_tests {
+    use super::{SELECT_REPEAT_WINDOW, SelectMotion};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn suppresses_selection_animation_during_rapid_repeat() {
+        let mut motion = SelectMotion::default();
+        let t0 = Instant::now();
+        assert!(motion.record(t0));
+        let first = motion.seq;
+
+        assert!(!motion.record(t0 + Duration::from_millis(30)));
+        assert_eq!(motion.seq, first);
+
+        assert!(motion.record(t0 + Duration::from_millis(30) + SELECT_REPEAT_WINDOW));
+        assert!(motion.seq > first);
+    }
 }

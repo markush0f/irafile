@@ -26,6 +26,7 @@ impl Explorer {
             self.side = Some(self.active);
         }
         self.active = i;
+        self.tab_switch = self.tab_switch.wrapping_add(1).max(1);
     }
 
     pub fn commands(&self) -> Vec<(&'static str, Action)> {
