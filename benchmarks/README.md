@@ -45,7 +45,12 @@ mensajes Win32 a una instancia con perfil temporal. Con la cabecera de
 de ancho al 100 % de escala. El punto anterior (990, 127) queda fuera
 del botón. Abre F6, busca por
 USN, sincroniza y comprueba contenido, directorio vacío y conflicto.
-Abre F2 y cancela. Para desplazar envía una muesca de rueda por muestra,
+Abre F2 y cancela. Con `$env:IRA_SMOKE_ONLY = '1'` comprueba también el
+clic derecho con y sin vista previa, mantiene el menú abierto durante
+dos ciclos de actualización y lo cancela sin ejecutar comandos. Ese modo
+termina antes de medir rendimiento.
+
+Para desplazar envía una muesca de rueda por muestra,
 alternando dirección entre tandas. En la paleta alterna abrir y cerrar
 cada 200 ms. Sus intervalos incluyen las pausas programadas. El caso sin
 animaciones muestra diez cambios en dos segundos, como se esperaba.

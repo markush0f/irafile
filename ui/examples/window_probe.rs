@@ -120,6 +120,31 @@ fn key(hwnd: HWND, k: usize) {
     send(hwnd, WM_KEYUP, k, 0xc0000001u32 as isize);
 }
 
+fn check_context_menu(hwnd: HWND) {
+    let point = (150 << 16) | 290;
+    send(hwnd, WM_MOUSEMOVE, 0, point);
+    send(hwnd, WM_RBUTTONDOWN, 2, point);
+    send(hwnd, WM_RBUTTONUP, 0, point);
+    // Keep the popup open across two 450 ms refresh ticks. A nested GPUI
+    // borrow used to panic here, sometimes only surfacing on dismissal.
+    sleep(Duration::from_millis(1100));
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: hwnd belongs to our fixture and info is writable for this call.
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd, null_mut());
+        assert_ne!(thread, 0);
+        assert_ne!(GetGUIThreadInfo(thread, &mut info), 0);
+        assert_ne!(info.flags & GUI_POPUPMENUMODE, 0);
+        assert_eq!(info.hwndMenuOwner, hwnd);
+    }
+    send(hwnd, WM_CANCELMODE, 0, 0);
+    sleep(Duration::from_millis(150));
+    send(hwnd, WM_NULL, 0, 0);
+}
+
 fn pixels(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) -> Vec<u8> {
     check_fixture(hwnd);
     // SAFETY: the source is the test window client area. The DIB has exactly
@@ -253,6 +278,9 @@ fn run(pid: u32, out: &Path, root: &Path, target: &Path) {
     key(hwnd, 0x1b);
     sleep(Duration::from_millis(500));
     if std::env::var_os("IRA_SMOKE_ONLY").is_some() {
+        check_context_menu(hwnd);
+        key(hwnd, 0x20);
+        check_context_menu(hwnd);
         send(hwnd, WM_CLOSE, 0, 0);
         return;
     }
