@@ -22,6 +22,27 @@ biblioteca estándar dentro de cada ejecución.
 El exceso de p95 de la primera tanda no se repitió. Las cifras no bastan
 para atribuir una regresión a esta entrega de pruebas.
 
+Tras añadir las cuatro micro-animaciones bajo `self.motion` (apertura y
+cambio de pestaña, pulso dorado al soltar y fundido de 60 ms en la fila
+enfocada con supresión bajo repetición < 80 ms), se ejecutó `window_probe`
+en release con la misma metodología (1.000 archivos sintéticos en NTFS
+local, caché caliente, 5 tandas de 2 s por modo,
+[CSV completo](2026-12-19/window-motion.csv)):
+
+| Caso | Cambios visibles/s | Intervalo mediano, ms | p95, ms | GPU 3D del proceso |
+|---|---:|---:|---:|---:|
+| Reposo | 0 | — | — | 0,00 % |
+| Desplazamiento con animaciones | 86,04 | 11,121 | 14,468 | 2,61 % |
+| Desplazamiento sin animaciones | 86,78 | 11,126 | 14,407 | 2,67 % |
+| Paleta con animaciones | 24,50 | 11,174 | 199,355 | 2,67 % |
+| Paleta sin animaciones | 4,99 | 200,028 | 205,954 | 2,65 % |
+
+En esta tanda, desplazamiento con y sin animaciones son equivalentes
+(11,121 frente a 11,126 ms de mediana; p95 14,468 frente a 14,407 ms;
+GPU 3D 2,61 % frente a 2,67 %) y el reposo permanece en 0,00 % GPU 3D.
+No mide por separado la latencia de cambio de pestaña ni el pulso al
+soltar archivos; tampoco cubre GPU integrada.
+
 ## Ventana y GPU del 18 de diciembre de 2026
 
 [Serie completa verificada](2026-12-18/window-checked.csv) con la versión
