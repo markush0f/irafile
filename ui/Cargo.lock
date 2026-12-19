@@ -2368,6 +2368,7 @@ dependencies = [
  "image",
  "irafiles",
  "pulldown-cmark",
+ "raw-window-handle",
  "regex",
  "serde_json",
  "syntect",

@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+raw-window-handle = "0.6"
 pulldown-cmark = { version = "0.13", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 tempfile = "3.27.0"

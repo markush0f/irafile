@@ -348,6 +348,20 @@ impl Explorer {
             self.transfer(cmd, paths, root);
             return;
         }
+        if matches!(cmd, Menu(_)) {
+            // TrackPopupMenu pumps messages, including our refresh timer. Run it
+            // on the UI thread after the click handler releases the GPUI borrow.
+            cx.spawn(async move |weak, cx| {
+                if let Err(error) = shell::run(cmd, &paths, &root) {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.message = Some(error.to_string());
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+            return;
+        }
         match shell::run(cmd, &paths, &root) {
             Err(e) => self.message = Some(e.to_string()),
             Ok(()) => match cmd {

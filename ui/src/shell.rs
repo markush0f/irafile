@@ -13,7 +13,7 @@ pub enum Command {
     Copy,
     Cut,
     Paste,
-    Menu,
+    Menu(isize),
     Properties,
     OpenWith,
     Drag,
@@ -69,7 +69,10 @@ fn invoke(cmd: Command, paths: &[PathBuf], target: &Path) -> Result<()> {
     // SAFETY: OLE initialized by run. Shell items and strings outlive each
     // synchronous call. The popup owner is borrowed, the HMENU is ours.
     unsafe {
-        let owner = GetForegroundWindow();
+        let owner = match cmd {
+            Menu(handle) => windows::Win32::Foundation::HWND(handle as *mut _),
+            _ => GetForegroundWindow(),
+        };
         match cmd {
             Transfer | Duplicate | Trash | Delete => {
                 let op: IFileOperation =
@@ -121,7 +124,7 @@ fn invoke(cmd: Command, paths: &[PathBuf], target: &Path) -> Result<()> {
                     SHMultiFileProperties(&data, 0)
                 }
             }
-            Menu | Copy | Cut | Paste => {
+            Menu(_) | Copy | Cut | Paste => {
                 let menu: IContextMenu = if cmd == Paste {
                     item(target)?.BindToHandler(None, &BHID_SFUIObject)?
                 } else {

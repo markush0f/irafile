@@ -603,7 +603,11 @@ impl Explorer {
                     if !this.tab().marked.contains(&i) {
                         this.tabs[pane].select(i, false, false);
                     }
-                    this.action(Action::Shell(Command::Menu), w, cx);
+                    if let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(w)
+                        && let raw_window_handle::RawWindowHandle::Win32(owner) = handle.as_raw()
+                    {
+                        this.action(Action::Shell(Command::Menu(owner.hwnd.get())), w, cx);
+                    }
                 }),
             )
             .on_mouse_down(
