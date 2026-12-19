@@ -17,6 +17,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs, io,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 /// Information requested for accepted entries.
@@ -38,6 +39,12 @@ pub struct ScanEntry<'a> {
     pub kind: Kind,
     /// Only available for regular files in [Detail::Sizes] mode.
     pub bytes: Option<u64>,
+    /// Last modification time when provided by the directory reader.
+    pub modified: Option<SystemTime>,
+    /// Creation time when provided by the directory reader.
+    pub created: Option<SystemTime>,
+    /// Native Windows file attributes bitmask (0 on non-Windows or Basic mode).
+    pub attributes: u32,
 }
 
 impl ScanEntry<'_> {
@@ -204,6 +211,15 @@ fn native_entries(
             name: entry.name,
             kind,
             bytes: (detail == Detail::Sizes && kind == Kind::File).then_some(entry.size),
+            modified: (detail == Detail::Sizes)
+                .then_some(entry.modified)
+                .flatten(),
+            created: (detail == Detail::Sizes).then_some(entry.created).flatten(),
+            attributes: if detail == Detail::Sizes {
+                entry.attributes
+            } else {
+                0
+            },
         }))
     })
 }
@@ -250,23 +266,38 @@ fn entries(
         if !accept(&name, kind) {
             return None;
         }
-        let bytes = if detail == Detail::Sizes && kind == Kind::File {
+        let (bytes, modified, created, attributes) = if detail == Detail::Sizes {
             // DirEntry::metadata does not follow a link that replaces the file.
             match item.metadata() {
-                Ok(m) if m.is_file() => Some(m.len()),
-                Ok(_) => {
-                    return Some(Err(failure(io::Error::other("Entry type changed"))));
+                Ok(m) => {
+                    if kind == Kind::File && !m.is_file() {
+                        return Some(Err(failure(io::Error::other("Entry type changed"))));
+                    }
+                    #[cfg(windows)]
+                    let attrs = std::os::windows::fs::MetadataExt::file_attributes(&m);
+                    #[cfg(not(windows))]
+                    let attrs = 0;
+                    (
+                        (kind == Kind::File).then_some(m.len()),
+                        m.modified().ok(),
+                        m.created().ok(),
+                        attrs,
+                    )
                 }
-                Err(source) => return Some(Err(failure(source))),
+                Err(source) if kind == Kind::File => return Some(Err(failure(source))),
+                Err(_) => (None, None, None, 0),
             }
         } else {
-            None
+            (None, None, None, 0)
         };
         Some(Ok(ScanEntry {
             root,
             name,
             kind,
             bytes,
+            modified,
+            created,
+            attributes,
         }))
     })
 }
@@ -351,6 +382,9 @@ mod native_tests {
                 directory: false,
                 reparse,
                 size: 4,
+                created: None,
+                modified: None,
+                attributes: 0,
             })
         };
         let rows = [
@@ -373,6 +407,23 @@ mod native_tests {
         let failure = it.next().unwrap().unwrap_err();
         assert!(failure.path.is_none());
         assert_eq!(failure.source.kind(), io::ErrorKind::PermissionDenied);
+        Ok(())
+    }
+
+    #[test]
+    fn native_and_standard_report_matching_metadata() -> io::Result<()> {
+        let dir = crate::test_support::TestDir::new()?;
+        let file = dir.0.join("sample.txt");
+        std::fs::write(&file, b"hello")?;
+        let native = crate::list_with(&dir.0, Backend::Native)?;
+        let standard = crate::list_with(&dir.0, Backend::Standard)?;
+        assert_eq!(native.len(), 1);
+        assert_eq!(standard.len(), 1);
+        assert_eq!(native[0].modified, standard[0].modified);
+        assert_eq!(native[0].created, standard[0].created);
+        assert_eq!(native[0].attributes, standard[0].attributes);
+        assert!(native[0].modified.is_some());
+        assert!(native[0].attributes != 0);
         Ok(())
     }
 }

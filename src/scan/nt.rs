@@ -6,6 +6,7 @@ use std::{
     os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle},
     path::Path,
     ptr,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use windows_sys::{
     Wdk::Storage::FileSystem::{
@@ -22,11 +23,36 @@ use windows_sys::{
 };
 
 #[derive(Debug)]
+#[allow(dead_code)]
 pub struct Item {
     pub name: OsString,
     pub directory: bool,
     pub reparse: bool,
     pub size: u64,
+    pub created: Option<SystemTime>,
+    pub modified: Option<SystemTime>,
+    pub attributes: u32,
+}
+
+fn filetime(ticks: i64) -> Option<SystemTime> {
+    const EPOCH_DIFF: i64 = 116_444_736_000_000_000;
+    if ticks <= 0 {
+        return None;
+    }
+    let delta = ticks.checked_sub(EPOCH_DIFF)?;
+    if delta >= 0 {
+        let d = delta as u64;
+        UNIX_EPOCH.checked_add(Duration::new(
+            d / 10_000_000,
+            ((d % 10_000_000) * 100) as u32,
+        ))
+    } else {
+        let d = delta.unsigned_abs();
+        UNIX_EPOCH.checked_sub(Duration::new(
+            d / 10_000_000,
+            ((d % 10_000_000) * 100) as u32,
+        ))
+    }
 }
 
 fn invalid() -> io::Error {
@@ -44,8 +70,10 @@ pub(super) fn parse(data: &[u16]) -> io::Result<(usize, Option<Item>)> {
     let next = field(offset_of!(Record, NextEntryOffset)) as usize;
     let length = field(offset_of!(Record, FileNameLength)) as usize;
     let attrs = field(offset_of!(Record, FileAttributes));
-    let size = u64::from(field(offset_of!(Record, EndOfFile)))
-        | (u64::from(field(offset_of!(Record, EndOfFile) + 4)) << 32);
+    let field64 = |offset: usize| u64::from(field(offset)) | (u64::from(field(offset + 4)) << 32);
+    let size = field64(offset_of!(Record, EndOfFile));
+    let created = filetime(field64(offset_of!(Record, CreationTime)) as i64);
+    let modified = filetime(field64(offset_of!(Record, LastWriteTime)) as i64);
     if length == 0 || !length.is_multiple_of(2) {
         return Err(invalid());
     }
@@ -65,6 +93,9 @@ pub(super) fn parse(data: &[u16]) -> io::Result<(usize, Option<Item>)> {
             directory: attrs & FILE_ATTRIBUTE_DIRECTORY != 0,
             reparse: attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0,
             size,
+            created,
+            modified,
+            attributes: attrs,
         })
     };
     Ok((if next == 0 { data.len() } else { next / 2 }, item))

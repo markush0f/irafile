@@ -11,6 +11,9 @@ fn previous(root: &Path) -> io::Result<Vec<Entry>> {
             path: item.path(),
             kind: item.kind,
             bytes: item.bytes,
+            modified: item.modified,
+            created: item.created,
+            attributes: item.attributes,
         });
     }
     entries.sort_unstable_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.path.cmp(&b.path)));
@@ -58,6 +61,9 @@ fn sample(root: &Path, n: usize, reverse: bool) -> io::Result<[u128; 5]> {
                 path: item.name.into(),
                 kind: item.kind,
                 bytes: item.bytes,
+                modified: item.modified,
+                created: item.created,
+                attributes: item.attributes,
             });
         }
         Ok((entries, directories))

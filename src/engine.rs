@@ -229,6 +229,7 @@ pub enum FolderOrder {
     Size,
     Extension,
     Modified,
+    Created,
 }
 
 impl Engine {
@@ -244,8 +245,9 @@ impl Engine {
         self.folder_view(folder, text, order, descending, true)
     }
 
-    /// Like filter_folder, optionally excluding hidden entries. Metadata is
-    /// requested only for modification times and hidden-file filtering.
+    /// Like filter_folder, optionally excluding hidden entries. Uses cached
+    /// directory metadata when present and falls back to symlink_metadata only
+    /// for entries missing the requested field.
     pub fn folder_view(
         &self,
         folder: Arc<Folder>,
@@ -254,7 +256,12 @@ impl Engine {
         descending: bool,
         show_hidden: bool,
     ) -> io::Result<Task<Vec<usize>>> {
-        let lane = if !show_hidden || order == FolderOrder::Modified {
+        let needs_io = folder.entries().iter().any(|e| {
+            (!show_hidden && e.attributes == 0 && cfg!(windows))
+                || (order == FolderOrder::Modified && e.modified.is_none())
+                || (order == FolderOrder::Created && e.created.is_none())
+        });
+        let lane = if needs_io {
             self.lane(folder.root(), Location::Local)
         } else {
             &self.searches
@@ -262,7 +269,7 @@ impl Engine {
         lane.submit(move |cancel| {
             let entries = folder.entries();
             let mut dates = Vec::new();
-            if order == FolderOrder::Modified {
+            if matches!(order, FolderOrder::Modified | FolderOrder::Created) {
                 dates.resize(entries.len(), None);
             }
             let needle = text.as_bytes();
@@ -278,22 +285,35 @@ impl Engine {
                             .any(|part| part.eq_ignore_ascii_case(needle))
                     })
                 {
-                    if !show_hidden || order == FolderOrder::Modified {
-                        let meta = entry.path.symlink_metadata()?;
+                    let mut hidden = entry.is_hidden();
+                    let mut stamp = match order {
+                        FolderOrder::Modified => entry.modified,
+                        FolderOrder::Created => entry.created,
+                        _ => None,
+                    };
+                    let missing_hidden = cfg!(windows) && !show_hidden && entry.attributes == 0;
+                    let missing_stamp =
+                        matches!(order, FolderOrder::Modified | FolderOrder::Created)
+                            && stamp.is_none();
+                    if (missing_hidden || missing_stamp)
+                        && let Ok(meta) = entry.path.symlink_metadata()
+                    {
                         #[cfg(windows)]
-                        let hidden =
-                            std::os::windows::fs::MetadataExt::file_attributes(&meta) & 2 != 0;
-                        #[cfg(not(windows))]
-                        let hidden = entry
-                            .path
-                            .file_name()
-                            .is_some_and(|s| s.as_encoded_bytes().starts_with(b"."));
-                        if hidden && !show_hidden {
-                            continue;
+                        {
+                            hidden =
+                                std::os::windows::fs::MetadataExt::file_attributes(&meta) & 2 != 0;
                         }
                         if order == FolderOrder::Modified {
-                            dates[id] = Some(meta.modified()?);
+                            stamp = meta.modified().ok();
+                        } else if order == FolderOrder::Created {
+                            stamp = meta.created().ok();
                         }
+                    }
+                    if hidden && !show_hidden {
+                        continue;
+                    }
+                    if matches!(order, FolderOrder::Modified | FolderOrder::Created) {
+                        dates[id] = stamp;
                     }
                     ids.push(id);
                 }
@@ -304,7 +324,9 @@ impl Engine {
                     let right = &entries[b];
                     let cmp = match order {
                         FolderOrder::Name => a.cmp(&b),
-                        FolderOrder::Modified => dates[a].cmp(&dates[b]).then(a.cmp(&b)),
+                        FolderOrder::Modified | FolderOrder::Created => {
+                            dates[a].cmp(&dates[b]).then(a.cmp(&b))
+                        }
                         FolderOrder::Extension => left
                             .path
                             .extension()
@@ -506,6 +528,9 @@ impl Engine {
                     path: e.path(),
                     kind: e.kind,
                     bytes: None,
+                    modified: None,
+                    created: None,
+                    attributes: 0,
                 })
             })
             .collect()

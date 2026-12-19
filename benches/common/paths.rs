@@ -11,6 +11,9 @@ fn previous(root: &Path, reserve: bool) -> io::Result<Vec<Entry>> {
             path: item.name.into(),
             kind: item.kind,
             bytes: item.bytes,
+            modified: item.modified,
+            created: item.created,
+            attributes: item.attributes,
         });
     }
     entries.sort_unstable_by(|a, b| {

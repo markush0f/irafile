@@ -48,6 +48,9 @@ impl Folder {
                 path: self.root.join(&item.name),
                 kind: copy_kind(&item.kind),
                 bytes: item.bytes,
+                modified: None,
+                created: None,
+                attributes: 0,
             })
             .collect()
     }

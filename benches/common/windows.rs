@@ -117,6 +117,9 @@ fn sorted(root: &Path, flags: u32) -> io::Result<Vec<Entry>> {
             path: name.into(),
             kind,
             bytes,
+            modified: None,
+            created: None,
+            attributes: 0,
         });
         true
     })?;
@@ -296,6 +299,9 @@ fn batch_listing(backend: Backend, root: &Path) -> io::Result<Vec<Entry>> {
             path: name.into(),
             kind,
             bytes,
+            modified: None,
+            created: None,
+            attributes: 0,
         });
         true
     })?;

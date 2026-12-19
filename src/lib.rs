@@ -27,6 +27,7 @@ pub use scan::{
 use std::{
     io,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 /// Variant order determines the order of groups in the listing.
@@ -45,6 +46,28 @@ pub struct Entry {
     pub kind: Kind,
     /// Empty files have `Some(0)`. Non-file entries have `None`.
     pub bytes: Option<u64>,
+    /// Last modification time when available from the directory reader.
+    pub modified: Option<SystemTime>,
+    /// Creation time when available from the directory reader.
+    pub created: Option<SystemTime>,
+    /// Native Windows file attributes bitmask (0 when unavailable).
+    pub attributes: u32,
+}
+
+impl Entry {
+    /// True when the entry is marked hidden on the current platform.
+    pub fn is_hidden(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.attributes & 2 != 0
+        }
+        #[cfg(not(windows))]
+        {
+            self.path
+                .file_name()
+                .is_some_and(|s| s.as_encoded_bytes().starts_with(b"."))
+        }
+    }
 }
 
 /// Lists one directory level without following links in its entries.
@@ -76,6 +99,9 @@ fn list_until(
             path: item.name.into(),
             kind: item.kind,
             bytes: item.bytes,
+            modified: item.modified,
+            created: item.created,
+            attributes: item.attributes,
         });
     }
     // Keep already ordered runs of siblings intact when files and directories
