@@ -178,3 +178,28 @@ pub fn format(text: String, extension: &str) -> Vec<Block> {
     flush(&mut block, &mut blocks);
     blocks
 }
+
+#[cfg(test)]
+mod tests {
+    use super::format;
+    #[test]
+    fn markdown_keeps_unicode_and_highlights_fences() {
+        let blocks = format(
+            "# Title\n\n**café** and `x`\n\n- item\n\n```rust\nfn main() {}\n```".into(),
+            "md",
+        );
+        assert_eq!(blocks[0].heading, 1);
+        assert_eq!(blocks[1].text, "café and x");
+        assert_eq!(blocks[1].spans[0].0, 0..5);
+        assert_eq!(blocks[2].text, "• item");
+        assert!(blocks[3].code && !blocks[3].spans.is_empty());
+    }
+    #[test]
+    fn unknown_and_long_sources_are_preserved() {
+        for (text, ext) in [("abc".into(), "unknown"), ("x".repeat(4096), "rs")] {
+            let blocks = format(text.clone(), ext);
+            assert_eq!(blocks[0].text, text);
+            assert!(blocks[0].spans.is_empty());
+        }
+    }
+}

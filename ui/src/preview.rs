@@ -211,3 +211,27 @@ impl Explorer {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, Engine, Pane, Preview};
+
+    #[test]
+    fn pane_discards_previous_result_and_closes_without_reloading() {
+        let engine = Engine::new(1 << 20, Duration::from_secs(8)).unwrap();
+        let first = std::path::Path::new("one.md");
+        let next = std::path::Path::new("two.rs");
+        let mut pane = Pane {
+            visible: true,
+            path: Some(first.to_owned()),
+            content: Some(Preview::Text("old result".into())),
+            ..Default::default()
+        };
+        assert!(pane.update(Some(next), &engine));
+        assert!(pane.content.is_none());
+        assert_eq!(pane.path.as_deref(), Some(next));
+        assert!(!pane.update(None, &engine));
+        assert!(pane.since.is_none());
+        assert!(pane.path.is_none());
+    }
+}
