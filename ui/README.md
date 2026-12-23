@@ -4,14 +4,20 @@ Aplicación de escritorio en Rust y GPUI. El motor y la consola de la raíz
 siguen compilando sin descargar GPUI. La aplicación usa su propio manifiesto
 y su propio Cargo.lock.
 
-![Vista de IraFiles con archivos de ejemplo](preview.png)
+![Vista anterior en OLED Black con archivos de ejemplo](preview.png)
 
 ## Apariencia y movimiento
 
-Sobre fondo negro, la selección se distingue por el texto en seminegrita
-y una línea blanca de 1 px bajo la pestaña activa. Los accesos laterales,
-archivos y carpetas seleccionados llevan un contorno blanco completo de
-1 px. Los iconos conservan sus colores al 80 % de
+Grafito (**Graphite**) es el tema predeterminado si no hay una preferencia
+guardada. La pestaña activa es lavanda con texto oscuro. El listado tiene
+fondo gris oscuro, la selección violeta lleva un borde de 1 px y el lateral
+usa iconos monocromos para los accesos.
+Para cambiarlo, pulsa **Ctrl + K**, busca **Theme** y ejecuta la acción.
+El ciclo es OLED Black → Graphite → Ivory → OLED Black. Marfil (**Ivory**)
+conserva el fondo claro y la selección verde. OLED Black mantiene el
+subrayado y el contorno blancos.
+Los documentos conservan el fondo oscuro para el resaltado de sintaxis.
+Los iconos mantienen el 80 % de
 opacidad. El botón + abre otra pestaña. En ventanas estrechas la ruta
 muestra el último tramo y el menú **Actions** se reduce a tres puntos.
 
@@ -19,9 +25,12 @@ Ctrl + K ofrece **Sort by name** y **Sort by size** en cualquier vista.
 **Toggle selection details** muestra u oculta la información inferior.
 **Details** cambia la vista a columnas.
 
-El menú del clic derecho usa el tema oscuro nativo cuando está disponible.
-Se respetan los ajustes de alto contraste. Las extensiones de terceros
-pueden dibujar sus propios elementos.
+El clic derecho muestra un menú rápido para la selección, el fondo o la
+barra lateral. Mientras eliges una acción, IraFiles prepara el menú de
+Windows con sus extensiones para **More options...**. Si aún se está
+preparando, Esc cancela la espera. Mayús + clic derecho sobre archivos o carpetas abre
+directamente el menú extendido. El menú usa el tema oscuro nativo cuando
+está disponible y respeta el alto contraste.
 
 Las entradas de la paleta, los favoritos, la edición de ruta, el filtro,
 los detalles y la confirmación de copia de ruta
@@ -47,8 +56,8 @@ Desde PowerShell en la raíz del repositorio, ejecutar
 .\ui\build.ps1 -Watch -Folder .\src
 ```
 
-El modo de desarrollo compila en debug y vigila `src/`, `ui/src/` y
-los manifiestos y archivos de bloqueo de Cargo. Tras guardar un cambio
+El modo de desarrollo compila en debug y vigila `src/`, `ui/src/`,
+`ui/build.rs`, `ira-files.png` y los manifiestos y archivos de bloqueo de Cargo. Tras guardar un cambio
 que compila, reinicia la ventana desde la carpeta inicial. Las pestañas
 y la selección se reinician. Si falla la compilación, la ventana
 anterior sigue disponible. Pulsa Ctrl+C para terminar la vigilancia.
@@ -65,9 +74,13 @@ Visual Studio Build Tools con C++ y el SDK de Windows instalados, ejecutar
 
 El script localiza Visual Studio mediante vswhere. La primera compilación
 descarga y compila GPUI. Sin `-Run` solo se compila. El ejecutable de
-producción es `ui\target\release\irafiles-ui.exe`. Admite una ruta inicial
-y restaura la sesión al abrir sin argumentos. Si aún no hay sesión,
-usa la carpeta de trabajo. El parámetro -Folder tiene prioridad.
+producción es `ui\target\release\irafiles-ui.exe` (subsistema Windows GUI,
+sin consola). En compilación Windows, `ui/build.rs` convierte `ira-files.png`
+en un icono multi-resolución (16 a 256 px) y lo incrusta solo en el binario
+`irafiles-ui` como recurso `#1`; el logo no se muestra dentro de la interfaz.
+El ejecutable admite una ruta inicial y restaura la sesión al abrir sin
+argumentos. Si aún no hay sesión, usa la carpeta de trabajo. El parámetro
+-Folder tiene prioridad.
 
 En una consola de desarrollo x64 también se puede usar Cargo directamente.
 
@@ -109,7 +122,7 @@ La barra inferior muestra el estado, la selección y los errores.
 | Renombrar selección (inline en 1 archivo, lote en 2+) | F2 |
 | Deshacer o rehacer renombrados y movimientos entre paneles | Ctrl + Z o Ctrl + Y |
 | Papelera directa o eliminación permanente confirmada | Supr o Mayús + Supr |
-| Menú de Windows (fila, fondo vacío, extendido) y propiedades | Clic derecho, Mayús + clic derecho, Mayús + F10 y Alt + Intro |
+| Menú rápido, menú extendido, menú de Windows y propiedades | Clic derecho, Mayús + clic derecho, Mayús + F10 y Alt + Intro |
 | Alternar vista previa derecha (con ZIP y metadatos) | Espacio o botón junto al filtro. Esc cierra el panel |
 
 El editor escribe al final. Ctrl + A prepara el reemplazo completo.
@@ -147,10 +160,18 @@ completo. No requiere activar el diario ni cambia el índice guardado.
 
 ## Archivos y transferencias
 
-- Arrastrar copia a una carpeta, pestaña o panel. Al mantener la selección
-  sobre una carpeta durante 750 ms, se abre. Acercarse al borde desplaza
-  el listado. Se aceptan rutas externas. Para copiar hacia otra aplicación,
-  mantener Alt al iniciar el arrastre.
+- Dentro de IraFiles, soltar sobre una carpeta, pestaña o panel mueve en el
+  mismo volumen y copia entre volúmenes. Ctrl fuerza copia y Mayús fuerza
+  movimiento. Mantener el puntero sobre una carpeta durante 750 ms la abre.
+  Acercarse al borde desplaza el listado. Se aceptan rutas externas.
+- Para enviar archivos a otra aplicación, arrastra la selección fuera de la
+  ventana sin pulsar Alt. Windows ofrece solo copia. Esc cancela el gesto.
+  Al arrastrar un archivo sin seleccionar, se resalta ese archivo. Si ya
+  estaba seleccionado, se conserva el grupo y se muestra el número de elementos.
+  Si vuelves a la ventana tras salir, se mantiene la oferta de solo copia.
+  Soltar sobre la propia carpeta de origen en ese caso no crea duplicados.
+  El destino decide si acepta carpetas, formatos y tamaños. Recibe las rutas
+  originales, así que suelta los archivos solo en aplicaciones de confianza.
 - Windows gestiona las transferencias ordinarias, los conflictos y las
   opciones disponibles para omitir, reemplazar o conservar ambas copias.
   La papelera depende de la unidad. Revisar las advertencias de Windows.

@@ -123,10 +123,19 @@ mantienen separadas de la interfaz gráfica.
 
 ## Aplicación de escritorio
 
-La [aplicación GPUI](ui/README.md) integra la selección múltiple, pestañas
+La [aplicación GPUI](ui/README.md) compila como ejecutable Windows GUI
+(`ui\target\release\irafiles-ui.exe`) con `ira-files.png` incrustado solo
+como icono del ejecutable (no en la interfaz). Integra la selección múltiple, pestañas
 y doble panel, arrastre, filtros e índice recursivo bajo demanda, vistas
 virtualizadas, miniaturas, vista previa, vigilancia, paleta y sesión local.
-La cabecera negra de dos filas agrupa navegación y filtro. Las acciones
+El arrastre saliente ofrece solo copia al salir de la ventana, sin Alt.
+El clic derecho abre un menú rápido en filas, fondo y barra lateral.
+El menú completo de **More options...** se prepara en segundo plano
+mientras está abierto el menú rápido.
+El receptor OLE propio permite volver a la ventana tras salir. Probado con
+datos sintéticos. Falta verificar la entrega a VS Code, ChatGPT, navegador y Explorador.
+Grafito es el tema inicial. Queda medir el coste gráfico frente a Marfil.
+La cabecera de dos filas agrupa navegación y filtro. Las acciones
 secundarias siguen disponibles en Ctrl + K, también en doble panel.
 Espacio alterna el panel derecho de vista previa con Markdown formateado,
 resaltado de sintaxis y contenido multimedia.

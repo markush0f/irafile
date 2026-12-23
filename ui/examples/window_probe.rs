@@ -120,11 +120,34 @@ fn key(hwnd: HWND, k: usize) {
     send(hwnd, WM_KEYUP, k, 0xc0000001u32 as isize);
 }
 
-fn check_context_menu(hwnd: HWND) {
+fn open_context_menu(hwnd: HWND) -> Duration {
     let point = (150 << 16) | 290;
     send(hwnd, WM_MOUSEMOVE, 0, point);
+    // SAFETY: hwnd belongs to our fixture. The output structure is writable.
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, null_mut()) };
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    let start = Instant::now();
     send(hwnd, WM_RBUTTONDOWN, 2, point);
     send(hwnd, WM_RBUTTONUP, 0, point);
+    loop {
+        // SAFETY: query only the UI thread identified above.
+        unsafe { assert_ne!(GetGUIThreadInfo(thread, &mut info), 0) };
+        if info.flags & GUI_POPUPMENUMODE != 0 && info.hwndMenuOwner == hwnd {
+            return start.elapsed();
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "Menu did not open"
+        );
+        sleep(Duration::from_millis(1));
+    }
+}
+
+fn check_context_menu(hwnd: HWND) {
+    open_context_menu(hwnd);
     // Keep the popup open across two 450 ms refresh ticks. A nested GPUI
     // borrow used to panic here, sometimes only surfacing on dismissal.
     sleep(Duration::from_millis(1100));
@@ -240,6 +263,33 @@ fn run(pid: u32, out: &Path, root: &Path, target: &Path) {
         ClientToScreen(hwnd, &mut pt);
     }
     sleep(Duration::from_secs(1));
+    if std::env::var_os("IRA_MENU_PROBE").is_some() {
+        let mut times = Vec::new();
+        for _ in 0..21 {
+            times.push(open_context_menu(hwnd).as_micros());
+            send(hwnd, WM_CANCELMODE, 0, 0);
+            sleep(Duration::from_millis(150));
+        }
+        let mut csv = String::from("trial,menu_us\n");
+        for (i, us) in times.iter().enumerate() {
+            csv.push_str(&format!("{},{us}\n", i + 1));
+        }
+        fs::write(out.join("menu.csv"), csv).unwrap();
+        let first = times.remove(0);
+        times.sort_unstable();
+        println!(
+            "Menu (us): first {first}, median {}, p95 {}, max {}",
+            (times[9] + times[10]) / 2,
+            times[18],
+            times[19]
+        );
+        // Also exercise cancellation across refresh ticks, outside the samples.
+        check_context_menu(hwnd);
+        key(hwnd, 0x20);
+        check_context_menu(hwnd);
+        send(hwnd, WM_CLOSE, 0, 0);
+        return;
+    }
     capture(hwnd, out, "list");
     key(hwnd, 0x75);
     capture(hwnd, out, "split");

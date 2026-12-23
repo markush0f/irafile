@@ -41,7 +41,7 @@ impl Explorer {
 
     /// Only hover deadlines and actual edge scrolling need another stationary frame.
     pub fn drag_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !cx.has_active_drag() {
+        if !cx.has_active_drag() && !self.incoming.active.get() {
             self.hover = None;
             return false;
         }

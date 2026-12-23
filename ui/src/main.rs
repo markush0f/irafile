@@ -3,6 +3,7 @@ mod browser;
 mod commands;
 mod document;
 mod drag;
+mod drop_target;
 mod files;
 mod input;
 mod media;
@@ -26,8 +27,8 @@ use std::{path::PathBuf, thread::JoinHandle, time::Duration};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Theme {
-    #[default]
     Black,
+    #[default]
     Dark,
     Light,
 }
@@ -43,15 +44,8 @@ impl Theme {
     pub fn name(self) -> &'static str {
         match self {
             Self::Black => "OLED Black",
-            Self::Dark => "Dark",
-            Self::Light => "Light",
-        }
-    }
-    pub fn palette(self) -> (u32, u32, u32, u32) {
-        match self {
-            Self::Black => (0x000000, 0x0c0c0c, 0xe5e5e5, 0x929292),
-            Self::Dark => (0x181818, 0x222222, 0xf0f0f0, 0x9e9e9e),
-            Self::Light => (0xf3f3f3, 0xffffff, 0x1a1a1a, 0x5c5c5c),
+            Self::Dark => "Graphite",
+            Self::Light => "Ivory",
         }
     }
 }
@@ -102,6 +96,8 @@ struct Explorer {
     header: Entity<view::Navigation>,
     search: search::Search,
     hover: Option<drag::Hover>,
+    incoming: std::rc::Rc<drop_target::Receiver>,
+    pending_menu: Option<gpui::Task<()>>,
     marquee: Option<(usize, Point<Pixels>, Point<Pixels>)>,
     resizing_col: Option<(usize, usize, f32, u16)>,
     resizing_sidebar: Option<(f32, f32)>,
@@ -252,6 +248,8 @@ impl Explorer {
             header: cx.new(|_| view::Navigation::Header(owner)),
             search: Default::default(),
             hover: None,
+            incoming: Default::default(),
+            pending_menu: None,
             marquee: None,
             resizing_col: None,
             resizing_sidebar: None,
@@ -285,7 +283,7 @@ impl Explorer {
             copied: false,
             show_details: false,
             show_command_bar: false,
-            theme: Theme::Black,
+            theme: Theme::default(),
             pins,
             drives,
             drive_mask: platform::drive_mask(),
@@ -299,6 +297,9 @@ impl Explorer {
         };
         if restore_session {
             this.restore();
+        }
+        if let Err(error) = drop_target::install(window, this.incoming.clone()) {
+            this.message = Some(format!("File drops unavailable: {error}"));
         }
         let initial_root = this.tab().root.clone();
         this.sidebar.record_recent(&initial_root);
@@ -327,6 +328,7 @@ impl Explorer {
         &self.tabs[self.active]
     }
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_menu = None;
         self.focus.focus(window);
         self.completion = None;
         if let Action::Page(forward) = action {
@@ -761,6 +763,18 @@ impl Explorer {
         let ctrl = key.modifiers.control;
         let alt = key.modifiers.alt;
         let name = key.key.as_str();
+        if name == "escape" && self.pending_menu.take().is_some() {
+            self.message = None;
+            cx.notify();
+            return;
+        }
+        if name == "escape" && cx.stop_active_drag(window) {
+            self.hover = None;
+            self.marquee = None;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let editing = self.edit != Edit::None;
         let shift = key.modifiers.shift;
         if self.report.is_some() {

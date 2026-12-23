@@ -1,10 +1,80 @@
-# IraFiles · 19 de diciembre de 2026
+# IraFiles · 21 de diciembre de 2026
 
 Motor de Windows y aplicación GPUI independiente. Consultar Git para la revisión y cambios
 locales. Contratos en [arquitectura](ARCHITECTURE.md) y series reproducibles
 en [benchmarks](benchmarks/README.md).
 
 ## Estado
+
+- Ejecutable Windows GUI listo en `ui\target\release\irafiles-ui.exe`
+  (`#![windows_subsystem = "windows"]`, x64, solo DLL del sistema y
+  `VCRUNTIME140.dll`). `ui/build.rs` recorta el margen transparente de
+  `ira-files.png` (alfa > 8, centrado en cuadrado con ~3 % de margen),
+  genera el icono multi-resolución (16, 24, 32, 48, 64, 128 y 256 px) y lo
+  incrusta como recurso `1 ICON` únicamente en el binario `irafiles-ui`
+  usando `embed-resource` 3.0.12 e `image` (`ico`) en `[build-dependencies]`.
+  `ui/build.ps1 -Watch` vigila también `ui/build.rs` e `ira-files.png`.
+  El logo no aparece ni se carga en ningún módulo de `ui/src/`.
+- Validación del ejecutable e icono: `cargo fmt --manifest-path ui/Cargo.toml --check`,
+  `cargo clippy --locked --manifest-path ui/Cargo.toml --all-targets -- -D warnings`,
+  `cargo test --locked --manifest-path ui/Cargo.toml` (27 superadas, 3 ignoradas),
+  `.\ui\build.ps1` en release, comprobación PE (`RT_GROUP_ICON #1`,
+  `RT_ICON #1..#7`, `RT_MANIFEST #1`, subsistema Windows GUI), inspección
+  visual de los tamaños 48 y 256 extraídos con `LoadImageW` sobre `#1`
+  (cobertura opaca en 32×32 de 38 % a 65 % y en 256×256 de 33 % a 59 %) y
+  actualización de la instalación por usuario en
+  `%LOCALAPPDATA%\Programs\IraFiles\IraFiles.exe`.
+  Limitación: si la caché de iconos del Explorador retiene la miniatura previa,
+  puede requerir reiniciar `explorer.exe`; en equipos sin el redistribuible
+  de Visual C++ hará falta `VCRUNTIME140.dll`.
+
+- El clic derecho prepara **More options...** en un hilo STA mientras
+  se muestra el menú rápido. Esc cancela la espera. Se vuelve a comprobar
+  la selección antes de abrir el menú. Se declara `async-channel` 2.5,
+  ya presente en Cargo.lock, para avisar a la interfaz sin sondeo.
+- Con 300 ms de adelanto, primera espera restante de 244,7 ms y p95
+  posterior de 0,003 ms para recibir el menú preparado. El menú rápido
+  pasó de 3,48 a 3,80 ms de mediana y de 5,07 a 5,38 ms de p95.
+  [Método y series](benchmarks/README.md). La prueba de los dos clics
+  perdió el foco. Falta medir la presentación completa y probar comandos
+  de terceros y selecciones grandes en una sesión interactiva.
+- Interfaz validada con formato, Clippy, 27 pruebas en depuración y
+  release, pruebas separadas de reentrada OLE, preparación, apertura y
+  cancelación, compilación del binario y la sonda y `IRA_MENU_PROBE`.
+  Sin cambios en el motor.
+
+- Corregido el cierre de la interfaz al volver a entrar durante el arrastre
+  sin Alt. El volcado del proceso 27740 mostraba una lectura de `0x14` en
+  `DragEnter` de GPUI. El receptor OLE propio pasa el identificador de
+  `CF_HDROP` directamente a Windows. Se declara `windows-core`, ya presente
+  en el bloqueo, para implementar la interfaz COM. Sin paquetes adicionales.
+  Se conserva la selección al arrastrar un grupo y se resalta el archivo
+  al iniciar un gesto individual. Se eliminó el estilo de puntero duplicado
+  de la pestaña activa que interrumpía la ejecución en depuración.
+- Tras la corrección pasaron formato, Clippy, compilación release y las 25
+  pruebas ordinarias de interfaz. La prueba interactiva separada pasó en
+  depuración y release. Invoca el receptor COM en una ventana GPUI, rechaza
+  una oferta exclusiva de movimiento, entra y sale tres veces y comprueba
+  una copia Unicode con Mayús y el original intacto.
+- Tras el arreglo, dos intentos de `window_probe` se interrumpieron por
+  oclusión. En la prueba corta falló la captura con `CreateDIBSection`.
+  Repetir con la ventana visible antes de comparar la fluidez de esta versión.
+- Formato y Clippy sin avisos en ambos proyectos. Interfaz con 25 pruebas
+  correctas y compilación release. Se verificaron los cuatro bordes y las
+  rutas originales de un archivo Unicode, otro de 1 GiB y una carpeta mediante
+  `CF_HDROP`. Motor con 69 pruebas correctas y 8 omitidas. Pasaron los dos
+  modos de `cargo bench --bench engine` y el ejemplo release sobre `src`.
+- Pendiente la prueba interactiva con datos sintéticos en VS Code, ChatGPT, navegador
+  y Explorador. Verificar originales tras soltar y cancelar con Esc, pestañas,
+  doble panel, desplazamiento y apertura tras 750 ms. Antes de corregir el receptor, el ensayo general
+  `window_probe` terminó en ambas versiones tras repetir las ejecuciones
+  con ventanas superpuestas. Desplazamiento de 90,04 a 90,00 cambios
+  visibles por segundo. Datos y límites en [benchmarks](benchmarks/README.md).
+
+- Grafito (Graphite) es el tema inicial de GPUI y sustituye a Dark con
+  la misma clave `dark`. Ctrl + K y Theme alternan los temas.
+  Se reutilizan las filas virtualizadas, los iconos y las animaciones
+  existentes para limitar el trabajo gráfico. Sin cambios en el motor.
 
 - Rediseño completo de la barra lateral izquierda ([sidebar.rs](ui/src/sidebar.rs)
   y [view.rs](ui/src/view.rs)): árbol de carpetas expandible con carga
@@ -44,7 +114,7 @@ en [benchmarks](benchmarks/README.md).
     volumen, tipo y barra de espacio libre/usado; detección automática de
     USB en `tick()`; vista `This PC` y acceso/vaciado de Papelera; barra de
     comandos conmutable; multiventana (`Ctrl+Shift+W`) compartiendo
-    `Arc<Engine>`; temas (`OLED Black` / `Dark` / `Light`); búsqueda
+    `Arc<Engine>`; temas (`OLED Black` / `Graphite` / `Ivory`); búsqueda
     estructurada (`ext:`, `kind:`, `size:`, `modified:`, globs); vista
     previa de archivos ZIP y metadatos NTFS; persistencia de tema, barra de
     comandos y confirmación de Papelera en `session.json`.
@@ -114,11 +184,11 @@ en [benchmarks](benchmarks/README.md).
   como actuales. Ctrl + K ofrece análisis de tamaño, duplicados, comparación
   y copia de archivos directos ausentes. Sin dependencias nuevas.
 
-- Interfaz GPUI con fondo negro y cabecera de 88 px en dos filas. Se retiró
+- Interfaz GPUI con cabecera de 88 px en dos filas. Se retiró
   la barra redundante y se completó Ctrl + K con ordenación por nombre y
-  tamaño y detalles de selección. La pestaña activa lleva una línea inferior
-  blanca de 1 px. Los archivos, carpetas y accesos laterales seleccionados
-  mantienen el contorno completo y la seminegrita. Las animaciones
+  tamaño y detalles de selección. Grafito usa pestaña lavanda y selección
+  violeta. Marfil mantiene la selección verde y OLED Black el contorno blanco.
+  Las animaciones
   de 100 ms siguen la preferencia de Windows. Ctrl + K y «animations»
   permite alternarlas en esta sesión. El indicador de espera se retrasa
   180 ms y la apertura por arrastre conserva sus 750 ms.
@@ -206,6 +276,11 @@ en [benchmarks](benchmarks/README.md).
 
 ## Validación
 
+El 20 de diciembre pasaron el formato de la interfaz, Clippy con avisos
+como errores, las 23 pruebas en release y la compilación de IraFiles y
+`window_probe`. La prueba nueva comprueba el tema inicial y el contraste
+del texto principal y del acento en los tres temas. Falta la prueba gráfica.
+
 El 19 de diciembre pasaron 68 pruebas de motor, 15 de interfaz y cuatro
 pruebas opcionales. Quedan cuatro ignoradas sin ejecutar. Pasaron formato,
 Clippy con advertencias como errores en ambos paquetes, las dos variantes
@@ -292,6 +367,11 @@ nombre y escritura sin elevación. Para reproducirla usar
 `cargo test --test ntfs file_stamps -- --ignored`.
 
 ## Pendiente
+
+- Comparar Marfil y Grafito con `window_probe` en release en la misma máquina
+  con la ventana descubierta. La medición de referencia con Marfil se
+  interrumpió con `Test window covered`. No hay
+  datos comparables de latencia, memoria, CPU, GPU ni desplazamiento.
 
 La política de ejecución bloqueó la limpieza de la carpeta de medición
 ira-motion-31d5fd0f2acf42768be7b78fe674155c en TEMP. Contiene datos sintéticos

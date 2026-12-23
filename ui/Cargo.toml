@@ -5,11 +5,15 @@ edition = "2024"
 publish = false
 
 [dependencies]
+# Already used by GPUI. Wake the UI when the shell worker is ready.
+async-channel = "2.5"
+# Already pulled in by windows. Its implement macro names this crate directly.
+windows-core = "0.61.2"
 raw-window-handle = "0.6"
 pulldown-cmark = { version = "0.13", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 tempfile = "3.27.0"
-windows = { version = "0.61.3", features = ["Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Ole", "Win32_System_DataExchange", "Win32_System_WinRT", "Win32_System_Com_StructuredStorage", "Win32_Graphics_Gdi", "Data_Pdf", "Storage_Streams", "Media_Editing", "Media_MediaProperties", "Graphics_Imaging"] }
+windows = { version = "0.61.3", features = ["Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Ole", "Win32_System_DataExchange", "Win32_System_WinRT", "Win32_System_Com_StructuredStorage", "Win32_Graphics_Gdi", "Data_Pdf", "Storage_Streams", "Media_Editing", "Media_MediaProperties", "Graphics_Imaging"] }
 image = { version = "0.25", default-features = false, features = ["png","jpeg","bmp"] }
 regex = "1"
 serde_json = "1"
@@ -20,6 +24,10 @@ windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell","Win32_UI_Windo
 
 [profile.dev]
 debug = 0
+
+[build-dependencies]
+embed-resource = "3.0.12"
+image = { version = "0.25", default-features = false, features = ["ico"] }
 
 [dev-dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_Performance", "Win32_UI_HiDpi"] }

@@ -11,6 +11,12 @@ consumidor separado de la biblioteca.
 dependen de GPUI. La aplicación usa GPUI 0.2.2 para dibujar la ventana y
 una lista virtualizada. Usa windows-sys para resolver carpetas conocidas,
 enumerar letras de unidad y abrir archivos mediante su asociación nativa.
+En Windows, `ui/build.rs` recorta el relleno transparente de `ira-files.png`
+(alfa > 8, centrado en cuadrado con ~3 % de margen), genera un `.ico`
+(16 a 256 px) con `image` (`ico`) y lo incrusta con `embed-resource` como
+`1 ICON` solo en el binario `irafiles-ui` (`windows_subsystem = "windows"`).
+El recurso da icono al ejecutable y a la ventana del sistema (que GPUI carga
+en `WNDCLASSW.hIcon`), sin dibujar el logo dentro de la interfaz.
 
 Cada pestaña conserva un listado Arc, historial y selección por índices
 de la vista filtrada. `Entry` y `ScanEntry` exponen `modified`, `created`
@@ -24,6 +30,12 @@ clásica, los temas (`Black`, `Dark`, `Light`) y las múltiples ventanas
 comparten un mismo `Arc<Engine>`. Watch invalida la caché y el refresco vuelve
 a localizar selecciones por ruta nativa. F5 permite la recarga manual y `tick()`
 detecta altas/bajas de unidades vía `GetLogicalDrives()`.
+Grafito (Graphite) usa la clave de sesión `dark` y es el valor por defecto
+cuando no se reconoce una preferencia. Marfil conserva `light` y OLED Black
+conserva `black`. La paleta de
+GPUI se aplica a los elementos visibles. El fondo de selección pertenece a
+la fila y solo se anima su borde. El motor no conoce los temas.
+
 Las rutas UNC usan la cola remota. Una unidad mapeada puede usar la local.
 
 GPUI reutiliza la composición del lateral y la cabecera mediante dos vistas
@@ -73,12 +85,38 @@ mediante sustitución de un archivo temporal.
 La activación explícita de archivos regulares usa ShellExecuteW en un hilo
 propio con COM STA (`COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE`).
 Menús (incluyendo menú de fondo en espacio vacío y `CMF_EXTENDEDVERBS` con
-`Shift+clic derecho`), portapapeles, arrastre externo (`COPY|MOVE|LINK`),
+`Shift+clic derecho`), portapapeles, arrastre externo (`DROPEFFECT_COPY`),
 papelera y copias/movimientos ordinarios dependen del Shell. Las operaciones
 IFileOperation usan su propio apartamento OLE; soltar archivos mueve en el
 mismo volumen y copia entre volúmenes distintos (`Ctrl` copia, `Shift` mueve).
-El clic derecho conserva las rutas seleccionadas y obtiene el HWND de la
-ventana con `raw-window-handle`. El menú se abre en el hilo de interfaz
+Al salir del área cliente con archivos, GPUI cancela el gesto interno y
+cede la captura al Shell. El hilo de interfaz ejecuta `SHDoDragDrop` tras
+liberar los préstamos de GPUI. El `IDataObject` representa las rutas fijadas
+al iniciar el gesto, sin copias temporales ni sondeo. Esc cancela en GPUI
+o en el bucle de Windows. El efecto de copia no restringe los permisos
+del receptor sobre las rutas.
+
+Cada ventana registra un `IDropTarget` propio en el hilo OLE. GPUI 0.2.2
+desreferencia el identificador de `CF_HDROP` como si apuntara a otro
+identificador. Con memoria fija eso interpreta la cabecera como dirección.
+IraFiles consulta el formato al entrar y solo lee las rutas al soltar.
+Entrega el identificador directamente a `DragQueryFileW` y libera el medio
+con `ReleaseStgMedium`. Un movimiento local síncrono permite que GPUI
+determine el destino visible sin simular clics. Solo el primer destino
+consume las rutas. Si el origen solo admite copia, Mayús no fuerza movimiento.
+
+El clic derecho obtiene el HWND de la ventana con `raw-window-handle`.
+El primer menú usa `CreatePopupMenu` y acciones locales. En paralelo, un
+hilo STA prepara `IContextMenu` para esa petición. El hilo conserva la
+interfaz COM, el menú y sus extensiones hasta recibir el identificador de
+la acción o la cancelación. La interfaz gráfica solo toma prestado el
+`HMENU` durante `TrackPopupMenu`. El canal asíncrono despierta GPUI sin
+sondeo. Se limita la cola a una petición además de la activa. Si se llena
+o falla la creación del hilo, se conserva la apertura directa del Shell.
+No se reutilizan menús entre clics. Al terminar el menú rápido y antes
+de mostrar el completo se comprueban la carpeta y, para las filas, el
+índice seleccionado y las rutas. Si cambian, se descarta la acción.
+El menú se abre en el hilo de interfaz
 tras liberar el acceso exclusivo de GPUI. Así el bucle de mensajes de
 TrackPopupMenu puede atender el temporizador de actualización de 450 ms.
 Al iniciar, la interfaz solicita el tema oscuro para los menús de este

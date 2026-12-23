@@ -1,5 +1,109 @@
 # Referencia de rendimiento de IraFiles
 
+## Clic derecho · 21 de diciembre de 2026
+
+Desde `ui`, en PowerShell de desarrollo x64 con escritorio interactivo,
+compilar el binario y la sonda juntos. La sonda crea una sesión aislada.
+
+```powershell
+cargo build --release --locked --bin irafiles-ui --example window_probe
+$out = Join-Path $env:TEMP ("ira-menu-" + [guid]::NewGuid())
+$env:IRA_MENU_PROBE = "1"
+try { .\target\release\examples\window_probe.exe $out }
+finally { Remove-Item Env:IRA_MENU_PROBE }
+```
+
+SSD NTFS, 1000 archivos sintéticos, un segundo de espera inicial y caché
+del sistema sin controlar. Mismo punto del listado en cada apertura.
+Desde el envío de `WM_RBUTTONDOWN` hasta observar `GUI_POPUPMENUMODE`
+con la ventana de prueba como propietaria. Se solicita una pausa de 1 ms
+entre consultas y de 150 ms tras cancelar. Se separa la primera apertura
+de las 20 siguientes. Mediana de los dos valores centrales y p95 por rango
+más próximo. Los CSV guardan microsegundos.
+
+| Versión | Primera (ms) | Mediana (ms) | p95 (ms) |
+|---|---:|---:|---:|
+| [Shell completo](2026-12-21/menu-before.csv) | 740,565 | 82,063 | 87,705 |
+| [Menú rápido inicial](2026-12-21/menu-first-run.csv) | 6,466 | 3,564 | 4,295 |
+| [Menú rápido sin preparación](2026-12-21/menu-after.csv) | 10,778 | 3,482 | 5,071 |
+| [Menú rápido con preparación](2026-12-21/menu-concurrent.csv) | 7,688 | 3,802 | 5,377 |
+
+El menú rápido ofrece menos acciones en el primer nivel. La comparación
+mide la espera del clic derecho habitual. No mide la presentación del
+primer píxel, la ejecución de comandos ni la apertura de **More options...**.
+Tras las muestras, la versión final también prueba la cancelación tras
+1100 ms con y sin vista previa.
+
+### Preparación de More options
+
+En `ui`, ejecutar por separado los dos modos sobre el mismo binario.
+
+```powershell
+$env:IRA_MENU_IMMEDIATE = "1"
+try { cargo test --release menu_preparation_latency -- --ignored --nocapture }
+finally { Remove-Item Env:IRA_MENU_IMMEDIATE }
+cargo test --release menu_preparation_latency -- --ignored --nocapture
+cargo test --release prepared_menu_opens_and_cancels_on_owner_thread -- --ignored
+```
+
+`IRA_MENU_CSV` admite una ruta nueva por ejecución. Se usa una carpeta
+temporal con 1000 archivos de texto en SSD NTFS, caché sin controlar y
+150 ms de pausa entre muestras. La prueba pide el menú de un archivo al
+mismo hilo STA y mide cuánto tarda en recibir el identificador del menú
+tras esperar 0 o 300 ms. La primera llamada de cada proceso se separa
+de las otras 20. Ambos modos cargaron el menú de 31 entradas.
+
+| Adelanto | Primera espera | Mediana | p95 |
+|---|---:|---:|---:|
+| [0 ms](2026-12-21/shell-immediate.csv) | 713,830 ms | 99,876 ms | 114,166 ms |
+| [300 ms](2026-12-21/shell-prefetch.csv) | 244,741 ms | 0,003 ms | 0,003 ms |
+
+Con el menú ya preparado se mide principalmente la recepción del mensaje.
+Son dos escenarios del mismo binario. El coste total de cargar extensiones
+sigue existiendo incluso si se cancela la espera. La prueba de ventana
+verifica por separado apertura y cancelación de un menú preparado. La
+automatización de los dos clics perdió el foco y no dio una serie válida
+del tiempo hasta ver el segundo menú.
+
+## Arrastre saliente · 20 de diciembre de 2026
+
+Las dos series originales preceden a la corrección del receptor OLE.
+Para comprobar la reentrada desde `ui` en una consola de desarrollo x64
+con escritorio interactivo, ejecutar
+
+```powershell
+cargo test --release native_reentry_copies_once -- --ignored --nocapture
+```
+
+La prueba llama a `IDropTarget` en una ventana GPUI sobre datos temporales.
+Comprueba la copia y el original. No mide la fluidez ni automatiza VS Code.
+
+Comparación orientativa del ejecutable release anterior y el nuevo. Sonda
+temporal en Rust con sesión aislada, 1000 archivos sintéticos por carpeta,
+SSD NTFS, dos segundos de espera y caché del sistema sin controlar. Cinco
+series de 100 mensajes de rueda por versión, alternando el sentido por serie.
+Se midió el tiempo de respuesta síncrona de `WM_MOUSEWHEEL` y `WM_NULL`,
+con `DwmFlush` fuera del intervalo. Se registró el conjunto de trabajo al
+final de cada serie. La tabla muestra la mediana de cada estadístico entre series.
+
+| Versión | Mediana | p95 | Memoria residente |
+|---|---:|---:|---:|
+| Anterior | 1,512 ms | 2,032 ms | 66 776 KiB |
+| Nueva | 1,524 ms | 2,048 ms | 66 764 KiB |
+
+El incremento observado de 12 µs en la mediana y 16 µs en p95 queda dentro
+de la variación entre series. La carga del equipo fue variable.
+
+Se repitió `window_probe` hasta completar ambas ejecuciones sin oclusiones.
+Medianas de cinco series de dos segundos por caso, con 1000 entradas por
+panel y animaciones activas. Al desplazar, los cambios visibles por segundo
+pasaron de 90,04 a 90,00. El intervalo mediano pasó de 11,121 a 11,106 ms
+y el p95 de 11,857 a 11,796 ms. En la paleta se observaron 26,37 y 27,36
+cambios por segundo, respectivamente. En reposo ambas versiones dieron cero.
+Estas mediciones no cubren el bucle OLE. Se conservan las series
+[anterior](2026-12-20/window-before-drag.csv) y
+[nueva](2026-12-20/window-after-drag.csv).
+
 ## Validación del 19 de diciembre de 2026
 
 Las pruebas de SMB local y recuperación de [STATUS.md](../STATUS.md)

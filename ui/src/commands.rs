@@ -2,6 +2,55 @@ use super::Action;
 use super::*;
 use std::io;
 
+pub enum MenuTarget {
+    Selection,
+    Background,
+    Sidebar(PathBuf),
+}
+
+impl MenuTarget {
+    fn items(self, hwnd: isize, single: Option<usize>) -> Vec<(&'static str, Action)> {
+        match self {
+            Self::Background => vec![
+                ("New folder", Action::Prompt(Edit::Create(true))),
+                ("New file", Action::Prompt(Edit::Create(false))),
+                ("Paste", Action::Shell(Command::Paste)),
+                ("Refresh", Action::Refresh),
+                (
+                    "More options...",
+                    Action::Shell(Command::BackgroundMenu(hwnd)),
+                ),
+            ],
+            Self::Sidebar(path) => vec![
+                ("Open", Action::Visit(path.clone())),
+                ("Open in new tab", Action::Tab(path.clone())),
+                ("More options...", Action::ContextMenuPath(hwnd, path)),
+            ],
+            Self::Selection => {
+                let mut items = Vec::new();
+                let mut rename = Edit::Rename;
+                if let Some(i) = single {
+                    items.push(("Open", Action::Activate(i)));
+                    items.push(("Copy path", Action::CopyPath));
+                    rename = Edit::InlineRename(i);
+                }
+                items.extend([
+                    ("Cut", Action::Shell(Command::Cut)),
+                    ("Copy", Action::Shell(Command::Copy)),
+                    ("Rename", Action::Prompt(rename)),
+                    (
+                        "Move to Recycle Bin...",
+                        Action::Prompt(Edit::Confirm(Command::Trash)),
+                    ),
+                    ("Properties", Action::Shell(Command::Properties)),
+                    ("More options...", Action::Shell(Command::Menu(hwnd))),
+                ]);
+                items
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Report {
     Usage,
@@ -97,9 +146,9 @@ impl Explorer {
             ("Collapse sidebar tree", CollapseTree),
             (
                 match self.theme {
-                    Theme::Black => "Theme: OLED Black (switch to Dark)",
-                    Theme::Dark => "Theme: Dark (switch to Light)",
-                    Theme::Light => "Theme: Light (switch to OLED Black)",
+                    Theme::Black => "Theme: OLED Black (switch to Graphite)",
+                    Theme::Dark => "Theme: Graphite (switch to Ivory)",
+                    Theme::Light => "Theme: Ivory (switch to OLED Black)",
                 },
                 CycleTheme,
             ),
@@ -373,14 +422,128 @@ impl Explorer {
         }
     }
 
+    pub fn context_menu(
+        &mut self,
+        target: MenuTarget,
+        extended: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pending_menu.take().is_some() {
+            self.message = None;
+        }
+        let Ok(handle) = raw_window_handle::HasWindowHandle::window_handle(window) else {
+            return;
+        };
+        let raw_window_handle::RawWindowHandle::Win32(owner) = handle.as_raw() else {
+            return;
+        };
+        let hwnd = owner.hwnd.get();
+        if extended {
+            match target {
+                MenuTarget::Selection => {
+                    self.action(Action::Shell(Command::ExtendedMenu(hwnd)), window, cx)
+                }
+                MenuTarget::Background => {
+                    self.action(Action::Shell(Command::BackgroundMenu(hwnd)), window, cx)
+                }
+                MenuTarget::Sidebar(path) => {
+                    self.modal_shell(Command::ExtendedMenu(hwnd), vec![path], cx)
+                }
+            }
+            return;
+        }
+
+        let tab = self.tab();
+        let root = tab.root.clone();
+        let selection = matches!(target, MenuTarget::Selection).then(|| tab.paths());
+        let single = tab
+            .selected
+            .filter(|i| tab.marked.len() == 1 && tab.marked.contains(i));
+        let (cmd, paths) = match &target {
+            MenuTarget::Background => (Command::BackgroundMenu(hwnd), Vec::new()),
+            MenuTarget::Sidebar(path) => (Command::Menu(hwnd), vec![path.clone()]),
+            MenuTarget::Selection => (Command::Menu(hwnd), selection.clone().unwrap_or_default()),
+        };
+        let items = target.items(hwnd, single);
+        let selected = tab.selected;
+        cx.notify();
+        // TrackPopupMenu pumps messages. The folder may refresh or reorder
+        // while it is open. Never apply a command to a replacement selection.
+        cx.spawn_in(window, async move |weak, cx| {
+            let pending = shell::prepare(cmd, paths, root.clone());
+            let result = shell::popup(hwnd, items);
+            let _ = weak.update_in(cx, |this, window, cx| {
+                let action = match result {
+                    Ok(None) => return,
+                    Ok(Some(action)) => action,
+                    Err(error) => {
+                        this.message = Some(error.to_string());
+                        cx.notify();
+                        return;
+                    }
+                };
+                let current = move |this: &Explorer| {
+                    let tab = this.tab();
+                    tab.root == root
+                        && selection
+                            .as_ref()
+                            .is_none_or(|paths| selected == tab.selected && *paths == tab.paths())
+                };
+                let changed = "Selection changed. Open the menu again.";
+                if !current(this) {
+                    this.message = Some(changed.into());
+                    cx.notify();
+                    return;
+                }
+                if matches!(
+                    action,
+                    Action::Shell(Command::Menu(_) | Command::BackgroundMenu(_))
+                        | Action::ContextMenuPath(..)
+                ) && let Some(pending) = pending
+                {
+                    this.message = Some("Loading Windows menu... Esc to cancel".into());
+                    cx.notify();
+                    this.pending_menu = Some(cx.spawn_in(window, async move |weak, cx| {
+                        let ready = pending.ready().await;
+                        let valid = weak
+                            .update_in(cx, |this, w, cx| {
+                                let unchanged = current(this);
+                                this.message = (!unchanged).then(|| changed.into());
+                                cx.notify();
+                                unchanged && w.is_window_active()
+                            })
+                            .unwrap_or(false);
+                        let result = match ready {
+                            Ok(menu) if valid => menu.show(hwnd).await,
+                            Ok(_) => Ok(()),
+                            Err(error) => Err(error),
+                        };
+                        let _ = weak.update(cx, |this, cx| {
+                            this.pending_menu = None;
+                            if let Err(error) = result {
+                                this.message = Some(error.to_string());
+                                cx.notify();
+                            }
+                        });
+                    }));
+                } else {
+                    this.action(action, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     pub fn shell_path(&mut self, hwnd: isize, path: PathBuf, cx: &mut Context<Self>) {
-        let root = path
-            .parent()
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_else(|| path.clone());
-        let paths = vec![path];
+        self.modal_shell(Command::Menu(hwnd), vec![path], cx);
+    }
+
+    // Native menus and drag loops pump messages. Release GPUI borrows first.
+    pub fn modal_shell(&self, cmd: Command, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let root = self.tab().root.clone();
         cx.spawn(async move |weak, cx| {
-            if let Err(error) = shell::run(Command::Menu(hwnd), &paths, &root) {
+            if let Err(error) = shell::run(cmd, &paths, &root) {
                 let _ = weak.update(cx, |this, cx| {
                     this.message = Some(error.to_string());
                     cx.notify();
@@ -413,17 +576,7 @@ impl Explorer {
             return;
         }
         if matches!(cmd, Menu(_) | ExtendedMenu(_) | BackgroundMenu(_)) {
-            // TrackPopupMenu pumps messages, including our refresh timer. Run it
-            // on the UI thread after the click handler releases the GPUI borrow.
-            cx.spawn(async move |weak, cx| {
-                if let Err(error) = shell::run(cmd, &paths, &root) {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.message = Some(error.to_string());
-                        cx.notify();
-                    });
-                }
-            })
-            .detach();
+            self.modal_shell(cmd, paths, cx);
             return;
         }
         match shell::run(cmd, &paths, &root) {
@@ -551,5 +704,55 @@ impl Explorer {
                 cx.notify();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::{Action, Command, Edit, MenuTarget, PathBuf};
+
+    #[test]
+    fn selection_menu_preserves_batch_actions_and_shell_access() {
+        let single = MenuTarget::Selection.items(17, Some(4));
+        assert!(matches!(single[0].1, Action::Activate(4)));
+        assert!(
+            single
+                .iter()
+                .any(|(_, a)| matches!(a, Action::Prompt(Edit::InlineRename(4))))
+        );
+        let batch = MenuTarget::Selection.items(17, None);
+        assert!(
+            !batch
+                .iter()
+                .any(|(_, a)| matches!(a, Action::Activate(_) | Action::CopyPath))
+        );
+        assert!(
+            batch
+                .iter()
+                .any(|(_, a)| matches!(a, Action::Prompt(Edit::Rename)))
+        );
+        assert!(
+            batch
+                .iter()
+                .any(|(_, a)| matches!(a, Action::Prompt(Edit::Confirm(Command::Trash))))
+        );
+        for items in [single, batch] {
+            assert!(matches!(
+                items.last(),
+                Some((_, Action::Shell(Command::Menu(17))))
+            ));
+        }
+    }
+
+    #[test]
+    fn folder_menus_keep_their_own_targets() {
+        let background = MenuTarget::Background.items(21, Some(3));
+        assert!(matches!(
+            background.last(),
+            Some((_, Action::Shell(Command::BackgroundMenu(21))))
+        ));
+        let path = PathBuf::from(r"C:\folder");
+        let sidebar = MenuTarget::Sidebar(path.clone()).items(21, None);
+        assert!(matches!(sidebar.last(), Some((_, Action::ContextMenuPath(21, p))) if *p == path));
     }
 }

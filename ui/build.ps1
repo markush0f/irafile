@@ -12,7 +12,8 @@ $start = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath
 
 function Get-SourceStamp {
     $sources = Get-ChildItem -LiteralPath 'src', 'ui/src' -File -Recurse
-    $manifests = Get-Item -LiteralPath 'Cargo.toml', 'Cargo.lock', 'ui/Cargo.toml', 'ui/Cargo.lock'
+    $manifests = Get-Item -LiteralPath 'Cargo.toml', 'Cargo.lock', 'ui/Cargo.toml', 'ui/Cargo.lock',
+        'ui/build.rs', 'ira-files.png'
     ($sources + $manifests | Sort-Object FullName | ForEach-Object {
         "$($_.FullName)|$($_.LastWriteTimeUtc.Ticks)|$($_.Length)"
     }) -join "`n"

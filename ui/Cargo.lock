@@ -2364,6 +2364,8 @@ dependencies = [
 name = "irafiles-ui"
 version = "0.1.0"
 dependencies = [
+ "async-channel 2.5.0",
+ "embed-resource",
  "gpui",
  "image",
  "irafiles",
@@ -2374,6 +2376,7 @@ dependencies = [
  "syntect",
  "tempfile",
  "windows 0.61.3",
+ "windows-core 0.61.2",
  "windows-sys 0.61.2",
  "zip",
 ]

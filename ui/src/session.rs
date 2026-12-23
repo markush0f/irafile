@@ -124,7 +124,8 @@ impl Explorer {
         self.theme = match data["theme"].as_str() {
             Some("dark") => Theme::Dark,
             Some("light") => Theme::Light,
-            _ => Theme::Black,
+            Some("black") => Theme::Black,
+            _ => Theme::default(),
         };
         if std::env::args_os().nth(1).is_some() {
             return;
