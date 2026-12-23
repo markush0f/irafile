@@ -3,7 +3,7 @@
 IraFiles is a Rust desktop app built with GPUI. The app has its own Cargo
 manifest and lockfile, so the engine and CLI can build without downloading GPUI.
 
-![An earlier version of IraFiles in OLED Black with sample files](preview.png)
+![IraFiles in Graphite with the sidebar and a detailed list of sample files](preview.png)
 
 ## Build and run
 

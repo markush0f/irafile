@@ -8,7 +8,7 @@ IraFiles is a Windows file manager built with Rust and GPUI. Browse large folder
 search a directory tree, and compare or copy files between two panes. The Rust
 engine also runs independently as a library and a command-line tool.
 
-![IraFiles showing sample files in the OLED Black theme](ui/preview.png)
+![IraFiles in Graphite with the sidebar and a detailed list of sample files](ui/preview.png)
 
 ## Run the desktop app
 

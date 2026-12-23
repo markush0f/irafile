@@ -1850,7 +1850,7 @@ impl Explorer {
                 } else if !t.query.is_empty() {
                     "Filtered".into()
                 } else {
-                    "Ready".into()
+                    String::new()
                 }
             });
         content
@@ -1893,7 +1893,7 @@ impl Explorer {
                             self.motion,
                         )))
                     })
-                    .when(!self.copied, |s| {
+                    .when(!self.copied && !status.is_empty(), |s| {
                         s.child(
                             div()
                                 .size(px(7.))
