@@ -1,6 +1,6 @@
 # IraFiles · 23 de diciembre de 2026
 
-Portada del repositorio y guía de escritorio en inglés. Se comprobaron los 13 enlaces locales de las guías y sus referencias, y ambos ejemplos de consola en release. Los documentos técnicos siguen en español. Queda revisar la presentación de las capturas en GitHub.
+Portada del repositorio y guía de escritorio en inglés. La cabecera del README muestra el mismo `ira-files.png` que usa el ejecutable, a 128 px. Se verificaron la ruta y las dimensiones del PNG original (2048 × 2048), los 13 enlaces locales de las guías y sus referencias, y ambos ejemplos de consola en release. Los documentos técnicos siguen en español.
 
 ## Rendimiento del explorador
 
