@@ -1,5 +1,7 @@
 # IraFiles · 23 de diciembre de 2026
 
+Portada del repositorio y guía de escritorio en inglés. Se comprobaron los 13 enlaces locales de las guías y sus referencias, y ambos ejemplos de consola en release. Los documentos técnicos siguen en español. Queda revisar la presentación de las capturas en GitHub.
+
 ## Rendimiento del explorador
 
 En 100.000 archivos locales la mediana de navegación visual bajó de 61,70 a 27,95 ms. El servicio de listado completo bajó de 54,12 a 47,51 ms. [Método y límites](benchmarks/README.md). Próximo paso verificable, repetir con caché fría y medir el tiempo hasta que se habilita la selección.

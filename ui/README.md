@@ -1,125 +1,309 @@
-# IraFiles para Windows
+# IraFiles for Windows
 
-Aplicación de escritorio en Rust y GPUI. El motor y la consola de la raíz
-siguen compilando sin descargar GPUI. La aplicación usa su propio manifiesto
-y su propio Cargo.lock.
+IraFiles is a Rust desktop app built with GPUI. The app has its own Cargo
+manifest and lockfile, so the engine and CLI can build without downloading GPUI.
 
-![Vista anterior en OLED Black con archivos de ejemplo](preview.png)
+![An earlier version of IraFiles in OLED Black with sample files](preview.png)
 
-## Apariencia y movimiento
+## Build and run
 
-Grafito (**Graphite**) es el tema predeterminado si no hay una preferencia
-guardada. La pestaña activa es lavanda con texto oscuro. El listado tiene
-fondo gris oscuro, la selección violeta lleva un borde de 1 px y el lateral
-usa iconos monocromos para los accesos.
-Para cambiarlo, pulsa **Ctrl + K**, busca **Theme** y ejecuta la acción.
-El ciclo es OLED Black → Graphite → Ivory → OLED Black. Marfil (**Ivory**)
-conserva el fondo claro y la selección verde. OLED Black mantiene el
-subrayado y el contorno blancos.
-Los documentos conservan el fondo oscuro para el resaltado de sintaxis.
-Los iconos mantienen el 80 % de
-opacidad. El botón + abre otra pestaña. En ventanas estrechas la ruta
-muestra el último tramo y el menú **Actions** se reduce a tres puntos.
-
-Ctrl + K ofrece **Sort by name** y **Sort by size** en cualquier vista.
-**Toggle selection details** muestra u oculta la información inferior.
-**Details** cambia la vista a columnas.
-
-El clic derecho muestra un menú rápido para la selección, el fondo o la
-barra lateral. Mientras eliges una acción, IraFiles prepara el menú de
-Windows con sus extensiones para **More options...**. Si aún se está
-preparando, Esc cancela la espera. Mayús + clic derecho sobre archivos o carpetas abre
-directamente el menú extendido. El menú usa el tema oscuro nativo cuando
-está disponible y respeta el alto contraste.
-
-Las entradas de la paleta, los favoritos, la edición de ruta, el filtro,
-los detalles y la confirmación de copia de ruta
-duran 100 ms. Las pestañas nuevas entran en 90 ms, la línea activa de
-pestaña cambia en 80 ms, soltar archivos en una carpeta o pestaña muestra
-un pulso dorado de 140 ms y el contorno de selección hace un fundido de
-60 ms en cambios discretos (se omite al mantener pulsada una tecla).
-La barra bajo la ruta aparece tras 180 ms de espera.
-Al arrastrar, una línea ámbar anticipa la apertura de la carpeta. La barra
-de una copia verificada muestra su progreso y cambia de color al pausar.
-
-Al iniciar, IraFiles respeta la preferencia de animaciones de Windows.
-Para cambiarla solo durante esta sesión, abre **Actions** con Ctrl + K,
-escribe **animations** y elige **Turn off animations** o **Turn on animations**.
-La selección, los avisos y el progreso de copia siguen visibles.
-
-## Desarrollo con recarga automática
-
-Desde PowerShell en la raíz del repositorio, ejecutar
-
-```powershell
-.\ui\build.ps1 -Watch
-.\ui\build.ps1 -Watch -Folder .\src
-```
-
-El modo de desarrollo compila en debug y vigila `src/`, `ui/src/`,
-`ui/build.rs`, `ira-files.png` y los manifiestos y archivos de bloqueo de Cargo. Tras guardar un cambio
-que compila, reinicia la ventana desde la carpeta inicial. Las pestañas
-y la selección se reinician. Si falla la compilación, la ventana
-anterior sigue disponible. Pulsa Ctrl+C para terminar la vigilancia.
-
-## Abrir la aplicación
-
-Desde la raíz del repositorio en PowerShell, con Rust para MSVC x64,
-Visual Studio Build Tools con C++ y el SDK de Windows instalados, ejecutar
+Install Rust for x64 MSVC, Visual Studio Build Tools with C++ support, and
+the Windows SDK. Run either command in PowerShell from the repository root.
 
 ```powershell
 .\ui\build.ps1 -Run
 .\ui\build.ps1 -Run -Folder .\src
 ```
 
-El script localiza Visual Studio mediante vswhere. La primera compilación
-descarga y compila GPUI. Sin `-Run` solo se compila. El ejecutable de
-producción es `ui\target\release\irafiles-ui.exe` (subsistema Windows GUI,
-sin consola). En compilación Windows, `ui/build.rs` convierte `ira-files.png`
-en un icono multi-resolución (16 a 256 px) y lo incrusta solo en el binario
-`irafiles-ui` como recurso `#1`; el logo no se muestra dentro de la interfaz.
-El ejecutable admite una ruta inicial y restaura la sesión al abrir sin
-argumentos. Si aún no hay sesión, usa la carpeta de trabajo. El parámetro
--Folder tiene prioridad.
+The script uses `vswhere` to locate Visual Studio. The first build downloads
+and compiles GPUI. Omit `-Run` to build without launching the app.
 
-### Integración con el Explorador de Windows
+The release executable, `ui\target\release\irafiles-ui.exe`, opens without a
+console window. Pass a folder path to start there. With no arguments, IraFiles
+restores your last session or opens the working directory if there is no saved
+session. An explicit `-Folder` takes precedence.
 
-Desde la raíz, ejecuta en PowerShell con tu cuenta habitual.
+### Windows Explorer integration
+
+**Optional.** Close all IraFiles windows before updating the installed copy.
+From the repository root, run these commands under your regular Windows account.
 
 ```powershell
 .\ui\build.ps1
 .\ui\windows-integration.ps1 -Action Install
-.\ui\windows-integration.ps1 -Action EnableDefault
 .\ui\windows-integration.ps1 -Action Status
 ```
 
-`Install` actualiza `%LOCALAPPDATA%\Programs\IraFiles\IraFiles.exe` y añade
-**Abrir en IraFiles** al clic derecho de carpetas, unidades y fondo de una
-carpeta. En Windows 11 está en **Mostrar más opciones**. Cierra las ventanas de
-IraFiles antes de actualizar la instalación.
+`Install` updates `%LOCALAPPDATA%\Programs\IraFiles\IraFiles.exe` and adds
+**Abrir en IraFiles** (Open in IraFiles) to the context menu for folders,
+drives, and folder backgrounds. On Windows 11, look under **Show more options**.
 
-`EnableDefault` activa la apertura de carpetas y unidades con IraFiles.
-También registra el comando de `Win+E` para abrir la carpeta de tu perfil.
-Windows puede ignorar esa asociación al pulsar el atajo. Los cuadros **Abrir**
-y **Guardar** y las carpetas virtuales siguen gestionados por Windows.
-**Mostrar en carpeta** puede fallar cuando una aplicación pide al Explorador
-seleccionar un archivo mediante `SHOpenFolderAndSelectItems`. En Windows 11
-compilación 26300, la llamada devolvió `E_ABORT` con IraFiles predeterminado
-y funcionó tras ejecutar `DisableDefault`.
+To make IraFiles the default for folders and drives, run the following command.
+
+```powershell
+.\ui\windows-integration.ps1 -Action EnableDefault
+```
+
+This also registers a **Win + E** command for your profile folder. Windows
+may ignore the shortcut association. Windows still handles **Open** and
+**Save** dialogs and virtual folders.
+
+**Known issue.** Some applications use `SHOpenFolderAndSelectItems` for
+**Show in folder**. On Windows 11 build 26300, this call returned `E_ABORT`
+with IraFiles as the default. Running `DisableDefault` restored the behavior.
+
+Choose the rollback command that fits your needs.
 
 ```powershell
 .\ui\windows-integration.ps1 -Action DisableDefault
 .\ui\windows-integration.ps1 -Action RemoveIntegration
 ```
 
-`DisableDefault` conserva el menú y restaura los valores anteriores de
-apertura. `RemoveIntegration` retira también el menú y conserva la instalación
-y la sesión. Tras activar la integración, `ui\tests\windows-integration.ps1`
-comprueba la apertura mediante el Shell. Su opción `-VerifyRollback` retira
-las asociaciones y las reactiva al terminar. `-NetworkFolder` permite probar
-una carpeta UNC accesible.
+`DisableDefault` restores the previous associations and keeps the context menu.
+`RemoveIntegration` also removes the menu. Both keep the app and saved session.
 
-En una consola de desarrollo x64 también se puede usar Cargo directamente.
+After enabling integration, `ui\tests\windows-integration.ps1` checks that the
+Windows Shell can open folders. Its `-VerifyRollback` option temporarily
+removes and restores the associations. Use `-NetworkFolder` to test an
+accessible UNC folder.
+
+## Keyboard and mouse shortcuts
+
+Press **Ctrl + K** to open **Actions**. Type part of a command name and press
+**Enter** to run the first match. Press **Esc** to close the palette. The
+status bar shows the current selection, progress, and errors.
+
+| Action | Shortcut or gesture |
+| --- | --- |
+| Open a file or folder | Double-click or Enter |
+| Select, toggle, or extend a range | Click, Ctrl + click, Shift + click, arrows, Home, End, Page Up, Page Down |
+| Select a rectangle | Drag from a margin or the empty area below the list |
+| Select all filtered entries | Ctrl + A |
+| Open a folder in another tab | Middle-click the folder or sidebar shortcut |
+| Close a tab | Middle-click the tab or press Ctrl + W |
+| Go back or forward | Mouse side buttons or Alt + Left / Right |
+| Go up one level | Alt + Up or Backspace |
+| Edit an absolute path, including UNC paths | Ctrl + L or Alt + D, Tab to complete a folder, Enter to open |
+| Open a path segment or drop files there | Click or drag onto the segment |
+| Duplicate the current tab | Ctrl + T |
+| Switch tabs | Ctrl + Tab, Ctrl + Shift + Tab, or Ctrl + 1 through 9 |
+| Reopen a closed tab | Ctrl + Shift + T |
+| Open a new window with a shared cache | Ctrl + Shift + W |
+| Toggle the sidebar and folder tree | Ctrl + B. Drag the right edge to resize it. |
+| Reorder tabs | Drag a tab onto another tab |
+| Show two tabs side by side | F6. Click a pane's path to activate it. |
+| Filter the current folder | Start typing or press Ctrl + F |
+| Index and search the current tree | Ctrl + Shift + F |
+| Reload folders and drives | F5. USB drives are detected automatically. |
+| Copy, cut, paste, or duplicate files | Ctrl + C, Ctrl + X, Ctrl + V, Ctrl + D |
+| Copy the active path | Ctrl + Shift + C |
+| Create a file or folder | Ctrl + N or Ctrl + Shift + N |
+| Rename one item inline or several in a batch | F2 |
+| Undo or redo renames and moves between panes | Ctrl + Z or Ctrl + Y |
+| Send to the Recycle Bin | Delete |
+| Permanently delete after confirmation | Shift + Delete |
+| Open the quick menu, extended menu, Windows menu, or properties | Right-click, Shift + right-click, Shift + F10, Alt + Enter |
+| Toggle the preview pane | Space or the button next to the filter. Esc closes it. |
+
+Right-click a selection, the folder background, or the sidebar to open the
+quick menu. IraFiles prepares the Windows menu and its extensions in the
+background for **More options...**. Press **Esc** to stop waiting. Shift +
+right-click a file or folder to open the extended menu directly. The menu
+uses native dark mode when available and respects high contrast.
+
+## Search
+
+The editor appends text at the end. Use **Ctrl + A** to replace everything.
+Local filtering and folder completion ignore ASCII case.
+
+Recursive search supports `ext:`, `kind:`, `size:`, `modified:`, and the
+wildcards `*` and `?`. Use **Previous** and **Next** to browse 200 paths per
+page. Search checks Windows notifications every 450 ms. If monitoring fails,
+IraFiles tries to build a temporary static index.
+
+To save a snapshot, choose **Rebuild and replace saved search index** on a
+folder that does not contain the cache. Each root has its own
+`%LOCALAPPDATA%\IraFiles\search-<key>.idx` file. If it is missing, IraFiles
+tries the legacy `search.idx`. **Search saved index** requires the same root.
+Saved results can include outdated paths.
+
+**Live NTFS search with USN Journal** opens a separate live search. On
+supported NTFS volumes, it records file references and invalidates branches
+affected by journal entries. This adds work when opening search. The **USN**
+indicator confirms that journal tracking is active. If tracking fails, search
+falls back to a full scan. IraFiles leaves the journal settings and saved
+index unchanged.
+
+## Folder analysis and synchronization
+
+Open **Actions** with **Ctrl + K**.
+
+- **Analyze folder space** shows up to 500 items by logical size. Bars are
+  relative to the largest item. Each hard link counts once per path.
+- **Find duplicate contents** checks nonempty files by size, CRC32, and
+  byte content. It displays up to 500 paths and never deletes files.
+- **Compare files** compares the contents of direct children in both panes.
+  **Copy all missing files** copies missing files from the active pane to the
+  other pane. Both commands use the main data stream and skip subfolders.
+  Existing files stay in place.
+- **Sync tree to other pane** works in one direction. Press **F6** and activate
+  the source pane. IraFiles creates missing folders, including empty ones,
+  and queues verified copies of missing files. It skips links and occupied
+  destinations, even when the contents differ. It never deletes extra items.
+  A failed preparation can leave empty folders behind. Use separate, stable,
+  trusted trees. Only the main data stream is preserved.
+
+## Files and transfers
+
+### Drag and drop
+
+Within IraFiles, drop files onto a folder, tab, or pane. The default is to
+move files on the same volume and copy them across volumes. Hold **Ctrl** to
+copy or **Shift** to move. Hover over a folder for 750 ms to open it. Drag near
+an edge to scroll. IraFiles also accepts paths from other applications.
+
+To send files to another app, drag the selection outside the window without
+holding Alt. Windows offers a copy. Press **Esc** to cancel. Dragging an
+unselected file highlights that file. Dragging a selected file keeps the
+group together and shows the item count.
+
+If you return to IraFiles during the same drag, the operation stays in copy
+mode. Dropping onto the original folder in this case creates no duplicates.
+The receiving app decides which folders, formats, and sizes it accepts. It
+gets the original paths, so use trusted apps only.
+
+Windows handles ordinary transfers, conflicts, and available choices to skip,
+replace, or keep both copies. Recycle Bin support varies by drive. Review
+Windows warnings before continuing.
+
+### Verified copy
+
+**Verified copy** copies regular files to the other pane without overwriting
+existing destinations. It checks the main data stream byte by byte.
+
+**Use trusted files only.** Verified copies omit timestamps, permissions, and
+alternate data streams, including Windows download origin information.
+
+Batches run in order. You can pause, resume, or cancel them. Serial mode
+shows speed and the current phase. Parallel mode counts completed files,
+with up to four concurrent copies on SSDs and two on network drives. Each
+file has a separate recovery record. Older batches resume in serial mode.
+
+The active batch stores its paths in `%LOCALAPPDATA%\IraFiles\transfers`.
+After an error or unexpected exit, reopen the same folders, activate the
+original source pane, and choose **Retry interrupted copies**.
+
+If a checkpoint and temporary file exist, IraFiles checks the identities of
+the source and temporary file, compares the saved prefix, and resumes at the
+actual length of the temporary file. It checks the entire stream again before
+publishing the file. A mismatch stops the retry. Files that never started are
+copied from the beginning.
+
+Canceling discards the active temporary copy and leaves completed files intact.
+Recovery skips occupied destinations without checking their contents. It does
+not recover queued batches. A forced exit can leave temporary files behind.
+
+### Rename, move, and archive
+
+- **F2** preserves the extension. For batch renames, try `Photo-{n}-{name}`
+  or the regular expression replacement `^IMG_ => Trip_`. IraFiles previews
+  the first 100 names and checks every destination before starting.
+- **Move selected files** moves regular files to the other pane on the same
+  volume. Undo and redo check each source's identity and keep pending steps
+  after an error. On normal exit, IraFiles saves up to 50 batches per stack
+  in `session.json`. History is global, even when you start with an explicit
+  path. Undo does not cover Windows Shell operations.
+- **Compress ZIP** creates a new archive. **Extract ZIP** extracts the first
+  selected archive into a new folder ending in `.extracted`. IraFiles rejects
+  links and invalid paths. Use a trusted folder with enough free space.
+  Each archive is limited to 100,000 entries and 16 GiB of extracted data.
+- **Ctrl + V** can also save supported clipboard images with the matching
+  extension. **Open with** opens the Windows app picker. **Terminal here**
+  opens PowerShell.
+
+## Views and appearance
+
+Use **Actions** to switch between **List**, **Grid**, and **Details**, adjust
+icon size, toggle extensions and hidden files, and resize or reorder the
+**Type** and **Size** columns. **Toggle selection details** controls the
+information at the bottom. Grid requests Windows thumbnails for visible rows.
+
+Sort by name, size, modification date, or extension. **Sort by natural name**
+compares digit groups by value, so `file2` precedes `file10`. The default view
+can show provisional rows while loading. Selection becomes available when the
+listing is complete. Hovering over an eligible local folder for 150 ms can
+start reading it in advance.
+
+**Graphite** is the default theme. It uses a lavender active tab with dark
+text, a dark gray list, a violet selection with a one-pixel border, and
+monochrome sidebar icons. Press **Ctrl + K** and search for **Theme** to cycle
+through OLED Black, Graphite, and Ivory. Ivory uses a light background and a
+green selection. OLED Black uses white outlines and underlines. Documents
+keep a dark background for syntax highlighting. Icons use 80% opacity.
+
+The **+** button opens a tab. Narrow windows show the last path segment and
+collapse **Actions** into a three-dot menu.
+
+### Motion
+
+IraFiles reads the Windows animation preference at startup. For a session-only
+override, search for **animations** in **Actions** and choose **Turn off
+animations** or **Turn on animations**. Selection, alerts, and copy progress
+remain visible with animations off.
+
+The palette, favorites, path editor, filter, details, and path-copy confirmation
+use 100 ms transitions. New tabs appear in 90 ms and the active tab indicator
+changes in 80 ms. The selection outline fades over 60 ms, except while a key
+is held down. A progress bar appears under the path after 180 ms of waiting.
+
+During a drag, an amber line indicates when a folder is about to open.
+Dropping files on a folder or tab triggers a 140 ms gold pulse. The verified
+copy progress bar changes color while paused.
+
+### Preview pane
+
+Select a file and press **Space**. The preview follows keyboard and mouse
+selection. Scroll inside the pane to read a document. Press **Esc** or
+**Space**, or click the close button, to dismiss it. While the pane is open,
+the list hides the type and size columns to make room for file names.
+
+![Markdown and source code in the preview pane](preview-markdown.png)
+
+Markdown previews support headings, lists, quotes, emphasis, and code blocks.
+Recognized languages get syntax highlighting. The viewer leaves files
+unchanged, never executes HTML, and never downloads external resources.
+Text previews read the first 64 KiB. Lines longer than 2,048 bytes disable
+highlighting for the block. The pane also supports images, the first page of
+a PDF, and eight silent video frames when the required codecs are available.
+
+### Session data
+
+Click **Favorite** to add or remove the current folder. On exit, IraFiles saves
+tabs, the second pane, favorites, and rename and move history to
+`%LOCALAPPDATA%\IraFiles\session.json`. **This file contains unencrypted local
+paths.** Each tab remembers its view and scroll position per folder during
+the session.
+
+## Development
+
+Run either command in PowerShell from the repository root for automatic reloads.
+
+```powershell
+.\ui\build.ps1 -Watch
+.\ui\build.ps1 -Watch -Folder .\src
+```
+
+Watch mode builds in debug mode and monitors `src/`, `ui/src/`, `ui/build.rs`,
+`ira-files.png`, and the Cargo manifests and lockfiles. After a successful
+rebuild, the window restarts in the initial folder and resets tabs and
+selection. If compilation fails, the previous window stays open. Press
+**Ctrl + C** to stop watching.
+
+On Windows, `ui/build.rs` converts `ira-files.png` into a multi-resolution
+icon (16–256 px) and embeds it as resource `#1` in the desktop executable
+only. The app does not draw the logo inside the window.
+
+From an x64 developer shell, you can also run Cargo directly.
 
 ```powershell
 cargo run --release --locked --manifest-path ui/Cargo.toml -- .
@@ -127,156 +311,3 @@ cargo fmt --manifest-path ui/Cargo.toml --check
 cargo clippy --locked --manifest-path ui/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path ui/Cargo.toml
 ```
-
-## Manejo
-
-Abre **Actions** con Ctrl + K. Escribe parte del nombre en inglés y pulsa
-Intro para ejecutar la primera coincidencia. Escape cierra la paleta.
-La barra inferior muestra el estado, la selección y los errores.
-
-| Acción | Control |
-|---|---|
-| Abrir archivo o carpeta | Doble clic o Intro |
-| Seleccionar, alternar o ampliar rango | Clic, Ctrl + clic, Mayús + clic, flechas, `Home`, `End`, `RePág`, `AvPág` |
-| Seleccionar por rectángulo | Arrastrar desde márgenes o espacio vacío inferior |
-| Seleccionar todo el listado filtrado | Ctrl + A |
-| Abrir carpeta en otra pestaña o cerrar pestaña | Botón central sobre la carpeta, acceso lateral o pestaña |
-| Atrás y adelante | Botones laterales o Alt + izquierda/derecha |
-| Subir | Alt + arriba o Retroceso |
-| Editar ruta absoluta, también UNC | Ctrl + L o Alt + D, Tab para completar carpeta, Intro |
-| Abrir o soltar archivos en segmento de ruta | Clic o arrastrar sobre el segmento |
-| Duplicar, cambiar, cerrar y recuperar pestaña | Ctrl + T, Ctrl + Tab / Ctrl + Mayús + Tab, Ctrl + 1..9, Ctrl + W, Ctrl + Mayús + T |
-| Abrir nueva ventana (caché compartida) | Ctrl + Mayús + W |
-| Mostrar u ocultar la barra lateral (con árbol de carpetas) | Ctrl + B (arrastrar el borde derecho para redimensionar) |
-| Reordenar pestañas | Arrastrar una pestaña sobre otra |
-| Mostrar dos pestañas a la vez | F6. Clic en la ruta del panel para activarlo |
-| Filtrar el nivel actual | Escribir directamente o Ctrl + F |
-| Indexar y buscar en el árbol actual | Ctrl + Mayús + F (admite `ext:`, `kind:`, `size:`, `modified:` y `*`/`?`) |
-| Recargar carpeta y unidades | F5 (los discos USB se detectan automáticamente) |
-| Copiar, cortar, pegar y duplicar archivos | Ctrl + C, Ctrl + X, Ctrl + V, Ctrl + D |
-| Copiar la ruta activa | Ctrl + Mayús + C |
-| Crear archivo o carpeta | Ctrl + N o Ctrl + Mayús + N |
-| Renombrar selección (inline en 1 archivo, lote en 2+) | F2 |
-| Deshacer o rehacer renombrados y movimientos entre paneles | Ctrl + Z o Ctrl + Y |
-| Papelera directa o eliminación permanente confirmada | Supr o Mayús + Supr |
-| Menú rápido, menú extendido, menú de Windows y propiedades | Clic derecho, Mayús + clic derecho, Mayús + F10 y Alt + Intro |
-| Alternar vista previa derecha (con ZIP y metadatos) | Espacio o botón junto al filtro. Esc cierra el panel |
-
-El editor escribe al final. Ctrl + A prepara el reemplazo completo.
-El filtro local y el autocompletado ignoran el caso ASCII. La búsqueda
-recursiva muestra 200 rutas por página con Previous y Next. Consulta las
-notificaciones de Windows cada 450 ms. Si falla la vigilancia intenta un
-índice temporal estático. Para guardar una instantánea usa **Rebuild and
-replace saved search index** sobre una carpeta que no contenga la caché.
-Cada raíz guarda su índice en %LOCALAPPDATA%\IraFiles\search-<clave>.idx.
-Si aún no existe, la apertura intenta leer el antiguo search.idx.
-**Search saved index** exige la misma raíz. Puede mostrar rutas antiguas.
-
-**Live NTFS search with USN Journal** abre una búsqueda en vivo separada.
-En NTFS compatible registra las referencias del árbol e invalida las ramas
-afectadas por el diario. Este paso aumenta el coste al abrir el buscador.
-El indicador USN confirma que está activo. Ante un fallo vuelve al escaneo
-completo. No requiere activar el diario ni cambia el índice guardado.
-
-## Análisis desde Ctrl + K
-
-- **Analyze folder space** muestra hasta 500 elementos por tamaño lógico,
-  con barras relativas al mayor. Los enlaces duros cuentan por ruta.
-- **Find duplicate contents** compara archivos no vacíos del árbol por
-  tamaño, CRC32 y contenido. Muestra hasta 500 rutas. No borra archivos.
-- **Compare files** compara archivos directos de ambos paneles por contenido.
-  **Copy all missing files** copia los ausentes del panel activo al otro.
-  No recorre subcarpetas, sustituye archivos ni elimina diferencias.
-  Ambas acciones trabajan con el flujo principal.
-- **Sync tree to other pane** sincroniza en una dirección. Abre otra carpeta
-  con F6 y elige el panel de origen. Se crean las subcarpetas ausentes,
-  incluso vacías, y se encolan copias verificadas de archivos ausentes.
-  Se omiten enlaces y destinos ocupados. No actualiza archivos distintos
-  de igual nombre ni elimina elementos del otro panel. La preparación
-  puede dejar directorios vacíos si falla. Usa árboles separados, estables
-  y de confianza. Solo se conserva el flujo de datos principal.
-
-## Archivos y transferencias
-
-- Dentro de IraFiles, soltar sobre una carpeta, pestaña o panel mueve en el
-  mismo volumen y copia entre volúmenes. Ctrl fuerza copia y Mayús fuerza
-  movimiento. Mantener el puntero sobre una carpeta durante 750 ms la abre.
-  Acercarse al borde desplaza el listado. Se aceptan rutas externas.
-- Para enviar archivos a otra aplicación, arrastra la selección fuera de la
-  ventana sin pulsar Alt. Windows ofrece solo copia. Esc cancela el gesto.
-  Al arrastrar un archivo sin seleccionar, se resalta ese archivo. Si ya
-  estaba seleccionado, se conserva el grupo y se muestra el número de elementos.
-  Si vuelves a la ventana tras salir, se mantiene la oferta de solo copia.
-  Soltar sobre la propia carpeta de origen en ese caso no crea duplicados.
-  El destino decide si acepta carpetas, formatos y tamaños. Recibe las rutas
-  originales, así que suelta los archivos solo en aplicaciones de confianza.
-- Windows gestiona las transferencias ordinarias, los conflictos y las
-  opciones disponibles para omitir, reemplazar o conservar ambas copias.
-  La papelera depende de la unidad. Revisar las advertencias de Windows.
-- **Verified copy** copia archivos regulares al otro panel sin sobrescribir.
-  Verifica byte a byte el flujo principal. Omite marcas de tiempo, permisos
-  y flujos alternativos, incluida la información de procedencia de Internet.
-  Usar solo para datos de confianza. Los lotes se ejecutan en orden y
-  admiten pausa, reanudación y cancelación. En serie se indica velocidad
-  y fase. En paralelo se cuentan archivos terminados, hasta cuatro copias
-  simultáneas en SSD y dos en red. Los registros de reanudación se guardan
-  por archivo. Los lotes antiguos se recuperan en serie.
-  Cancelar deja intactos los archivos ya publicados.
-  El lote activo guarda sus rutas en %LOCALAPPDATA%\IraFiles\transfers.
-  Tras un error o cierre inesperado, abre los mismos paneles con el mismo
-  origen activo y elige **Retry interrupted copies** para recuperar un lote.
-  Si hay un temporal con registro, comprueba la identidad de origen y
-  temporal, compara el prefijo guardado y continúa desde su longitud real.
-  Antes de publicar comprueba de nuevo todo el flujo. Una discrepancia
-  detiene el reintento. Los archivos aún no iniciados se leen desde cero.
-  Cancelar de forma explícita descarta el temporal de la copia activa.
-  Omite destinos ocupados sin comprobar su contenido. No recupera lotes
-  en espera. Pueden quedar archivos temporales tras un cierre forzado.
-- F2 conserva la extensión. Para varios archivos, usar por ejemplo
-  **Foto-{n}-{name}** o **^IMG_ => Viaje_** para sustituir mediante regex.
-  F2 muestra los primeros 100 nombres previstos. Se comprueban todos los
-  destinos antes de empezar. **Move selected files** mueve archivos
-  regulares al otro panel en el mismo volumen. Ctrl + Z/Y comprueba la
-  identidad de cada origen y conserva los pasos pendientes si hay un error.
-  Al cerrar normalmente se guardan hasta 50 lotes por pila en session.json.
-  El historial es global, incluso al abrir con una ruta explícita.
-  No se deshacen operaciones del Shell.
-- **Compress ZIP** crea un archivo nuevo. **Extract ZIP** toma el primer
-  archivo seleccionado y crea una carpeta con sufijo .extracted. Se
-  rechazan enlaces y rutas no válidas. Trabajar en carpetas de confianza
-  con espacio suficiente. El límite por ZIP es de 100.000 entradas y 16 GiB extraídos.
-- Ctrl + V también guarda imágenes compatibles con la extensión correspondiente.
-  **Open with** abre el selector de Windows. **Terminal here** abre PowerShell.
-
-## Vista y sesión
-
-En Actions se eligen List, Grid o Details, tamaño de iconos, extensiones,
-ocultos, orden por fecha de modificación o extensión y ancho y posición de
-las columnas Type y Size.
-Grid pide miniaturas a Windows para las filas visibles.
-**Sort by natural name** ordena grupos de cifras por valor. En la vista
-predeterminada pueden aparecer filas provisionales durante la lectura.
-La selección espera al listado definitivo. Al mantener el puntero 150 ms
-sobre una carpeta local apta, IraFiles puede anticipar su lectura.
-
-### Vista previa derecha
-
-Selecciona un archivo y pulsa **Espacio**. El panel sigue la selección con
-las flechas o el ratón y permite desplazarse por el documento. **Esc**, la
-cruz o **Espacio** lo cierran. Mientras está abierto, la lista oculta las
-columnas de tipo y tamaño para dejar sitio a los nombres.
-
-![Markdown y código en el panel derecho](preview-markdown.png)
-
-Markdown muestra títulos, listas, citas, énfasis y bloques de código. Los
-lenguajes reconocidos tienen resaltado de sintaxis. El visor no modifica
-los archivos, ejecuta HTML ni descarga recursos externos. El texto se limita
-a los primeros 64 KiB. Las líneas de más de 2048 bytes desactivan el
-resaltado del bloque. También se muestran imágenes, la primera página de
-un PDF u ocho fotogramas sin audio según los códecs disponibles.
-
-El botón Favorite añade o retira la carpeta actual. Las pestañas, el
-panel secundario, los favoritos y el historial de renombrados y movimientos se guardan en
-%LOCALAPPDATA%\IraFiles\session.json al cerrar. Las vistas y el
-desplazamiento se recuerdan por carpeta dentro de cada pestaña durante
-la sesión. El archivo de sesión contiene rutas locales sin cifrar.

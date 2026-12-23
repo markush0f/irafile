@@ -26,7 +26,7 @@ En Windows, `ui/build.rs` recorta el relleno transparente de `ira-files.png`
 El recurso da icono al ejecutable y a la ventana del sistema (que GPUI carga
 en `WNDCLASSW.hIcon`), sin dibujar el logo dentro de la interfaz.
 
-La [integración con el Explorador](ui/README.md#integración-con-el-explorador-de-windows)
+La [integración con el Explorador](ui/README.md#windows-explorer-integration)
 vive en `ui/windows-integration.ps1`. Registra verbos estáticos en
 `HKCU\Software\Classes` para carpetas, unidades y fondo. La apertura predeterminada
 modifica solo `Directory`, `Drive` y el comando de `Win+E`. El script guarda los

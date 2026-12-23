@@ -148,7 +148,7 @@ resaltado de sintaxis y contenido multimedia.
 Incluye creación, renombrado por lotes con historial, ZIP, comandos del
 Shell y copia verificada entre paneles.
 
-Disponible la [integración por usuario](ui/README.md#integración-con-el-explorador-de-windows)
+Disponible la [integración por usuario](ui/README.md#windows-explorer-integration)
 con **Abrir en IraFiles** en **Mostrar más opciones**, apertura predeterminada
 de carpetas y unidades, reasignación de `Win+E` y restauración del registro.
 El menú principal de Windows 11 requiere una extensión con identidad de paquete.
