@@ -50,6 +50,15 @@ fn batches_handle_empty_missing_and_early_stop() -> io::Result<()> {
         all.push(entry);
         true
     })?;
+    for n in [0, 1, 2, 4] {
+        let mut converted = Vec::new();
+        nt::experimental(&dir.0, n, |e| {
+            converted.push(e);
+            true
+        })?;
+        assert_eq!(converted, all);
+        nt::experimental(&dir.0, n, |_| false)?;
+    }
     assert_eq!(all.len(), 150);
     assert!(all.iter().all(|e| e.2 == Some(4)));
     Ok(())

@@ -10,7 +10,8 @@ use std::{
 };
 use windows_sys::{
     Wdk::Storage::FileSystem::{
-        FILE_DIRECTORY_INFORMATION as Record, FileDirectoryInformation, NtQueryDirectoryFile,
+        FILE_DIRECTORY_INFORMATION as Record, FileDirectoryInformation,
+        FileFullDirectoryInformation, NtQueryDirectoryFile,
     },
     Win32::{
         Foundation::{RtlNtStatusToDosError, STATUS_NO_MORE_FILES},
@@ -61,8 +62,13 @@ fn invalid() -> io::Error {
 
 // Parse only the bytes the kernel reported. The flexible UTF-16 tail has no terminator.
 pub(super) fn parse(data: &[u16]) -> io::Result<(usize, Option<Item>)> {
-    const HEADER: usize = offset_of!(Record, FileName) / 2;
-    if data.len() < HEADER {
+    parse_record(data, false)
+}
+
+// FILE_FULL_DIR_INFORMATION inserts EaSize before the variable-length name.
+pub(super) fn parse_record(data: &[u16], full: bool) -> io::Result<(usize, Option<Item>)> {
+    let header = offset_of!(Record, FileName) / 2 + if full { 2 } else { 0 };
+    if data.len() < header {
         return Err(invalid());
     }
     let field =
@@ -77,8 +83,8 @@ pub(super) fn parse(data: &[u16]) -> io::Result<(usize, Option<Item>)> {
     if length == 0 || !length.is_multiple_of(2) {
         return Err(invalid());
     }
-    let end = HEADER + length / 2;
-    let name = data.get(HEADER..end).ok_or_else(invalid)?;
+    let end = header + length / 2;
+    let name = data.get(header..end).ok_or_else(invalid)?;
     if next != 0 && (!next.is_multiple_of(8) || next / 2 < end || next / 2 >= data.len()) {
         return Err(invalid());
     }
@@ -106,6 +112,7 @@ pub struct Directory {
     storage: Vec<u64>,
     rest: usize,
     adaptive: bool,
+    full: bool,
     offset: usize,
     end: usize,
     finished: bool,
@@ -113,9 +120,18 @@ pub struct Directory {
 
 impl Directory {
     pub fn open(root: &Path, first: usize, rest: usize, adaptive: bool) -> io::Result<Self> {
+        Self::open_format(root, first, rest, adaptive, false)
+    }
+    pub(super) fn open_format(
+        root: &Path,
+        first: usize,
+        rest: usize,
+        adaptive: bool,
+        full: bool,
+    ) -> io::Result<Self> {
         if [first, rest]
             .iter()
-            .any(|&n| !(4096..=65536).contains(&n) || !n.is_multiple_of(8))
+            .any(|&n| !(4096..=262144).contains(&n) || !n.is_multiple_of(8))
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -129,6 +145,7 @@ impl Directory {
             storage: vec![0u64; first / 8],
             rest,
             adaptive,
+            full,
             offset: 0,
             end: 0,
             finished: false,
@@ -160,7 +177,11 @@ impl Directory {
                 &mut status,
                 self.storage.as_mut_ptr().cast(),
                 length as u32,
-                FileDirectoryInformation,
+                if self.full {
+                    FileFullDirectoryInformation
+                } else {
+                    FileDirectoryInformation
+                },
                 false,
                 ptr::null(),
                 restart,
@@ -196,7 +217,11 @@ impl Directory {
             let words = unsafe {
                 std::slice::from_raw_parts(self.storage.as_ptr().cast::<u16>(), self.end)
             };
-            let (step, item) = parse(&words[self.offset..])?;
+            let (step, item) = if self.full {
+                parse_record(&words[self.offset..], true)?
+            } else {
+                parse(&words[self.offset..])?
+            };
             self.offset += step;
             if item.is_some() {
                 return Ok(item);

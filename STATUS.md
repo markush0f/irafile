@@ -1,5 +1,13 @@
 # IraFiles · 23 de diciembre de 2026
 
+## Rendimiento del explorador
+
+El ensayo NT conserva 4 y 32 KiB en producción. Con 100.000 entradas,
+los bloques mayores y la conversión concurrente con 64 KiB aumentaron la
+mediana frente al lector actual. Pasaron formato, Clippy, las cuatro pruebas
+de lotes y el banco de lotes rápido y completo. Falta validar en SMB y
+comparar la entrega de las vistas compactas en la ventana.
+
 Motor de Windows y aplicación GPUI independiente. Consultar Git para la revisión y cambios
 locales. Contratos en [arquitectura](ARCHITECTURE.md) y series reproducibles
 en [benchmarks](benchmarks/README.md).

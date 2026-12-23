@@ -254,12 +254,14 @@ enum Backend {
     Production,
     Win32,
     Batch(usize, usize),
+    Experimental(usize),
 }
 
 impl Backend {
     fn walk(self, root: &Path, mut visit: impl FnMut(Item) -> bool) -> io::Result<()> {
         match self {
             Self::Win32 => native(root, "*", 0, visit),
+            Self::Experimental(n) => nt::experimental(root, n, visit),
             Self::Batch(first, rest) => nt::walk(root, first, rest, visit),
             Self::Standard | Self::Production => {
                 let backend = if matches!(self, Self::Production) {
@@ -362,12 +364,18 @@ fn series<T, const N: usize>(
 
 pub fn batches(full: bool) -> io::Result<String> {
     use Backend::*;
-    const MODES: [(&str, Backend); 11] = [
+    const MODES: [(&str, Backend); 17] = [
         ("std", Standard),
         ("win", Win32),
         ("nt4", Batch(4096, 4096)),
         ("nt16", Batch(16384, 16384)),
         ("nt64", Batch(65536, 65536)),
+        ("nt128", Batch(131072, 131072)),
+        ("nt256", Batch(262144, 262144)),
+        ("full64", Experimental(0)),
+        ("pipe1", Experimental(1)),
+        ("pipe2", Experimental(2)),
+        ("pipe4", Experimental(4)),
         ("adaptive", Batch(4096, 65536)),
         ("nt8", Batch(8192, 8192)),
         ("nt32", Batch(32768, 32768)),
@@ -415,9 +423,7 @@ pub fn batches(full: bool) -> io::Result<String> {
                 |&count| assert_eq!(count, n.min(limit)),
             )?;
         }
-        let listings = [
-            MODES[0], MODES[1], MODES[3], MODES[7], MODES[8], MODES[9], MODES[10],
-        ];
+        let listings = MODES;
         let reference = list(root)?;
         for (_, backend) in listings {
             let result = batch_listing(backend, root)?;

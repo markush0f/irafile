@@ -1,5 +1,21 @@
 # Referencia de rendimiento de IraFiles
 
+## Lectura NT ampliada · 23 de diciembre de 2026
+
+`cargo bench --bench engine -- --batches --full` compara también 128 y
+256 KiB fijos, FileFullDirectoryInformation con 4 y 64 KiB, y conversión
+de registros en 1, 2 y 4 hilos con 4 y 64 KiB. Las colas acotadas conservan
+el orden de lectura. Se validan nombres, tipos y tamaños en datos sintéticos.
+
+En [la primera serie](2026-12-23/nt.csv), SSD NVMe, NTFS local, release,
+caché caliente, 31 rondas, el recorrido de 100.000 entradas con tamaño
+tardó 28,91 / 34,71 ms de mediana / p95 en producción. Los cuatro hilos
+dieron 34,09 / 49,24 ms, los 128 KiB dieron 44,20 / 59,76 ms y los
+256 KiB dieron 42,38 / 53,68 ms. La comparación incluye el coste de crear
+hilos y cambiar de búfer. La primera serie midió siete variantes del listado
+ordenado. El comando actual mide las diecisiete. Quedan fuera los enlaces,
+SMB y la caché fría.
+
 ## Clic derecho · 21 de diciembre de 2026
 
 Desde `ui`, en PowerShell de desarrollo x64 con escritorio interactivo,
