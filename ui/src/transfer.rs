@@ -25,7 +25,7 @@ fn journal(dir: &Path, root: &Path, paths: &[PathBuf], target: &Path) -> io::Res
     let mut file = tempfile::Builder::new()
         .prefix("irafiles-")
         .tempfile_in(dir)?;
-    let value = json!({"root":encode(root), "target":encode(target), "paths":paths.iter().map(|p|encode(p)).collect::<Vec<_>>()});
+    let value = json!({"version":2,"root":encode(root), "target":encode(target), "paths":paths.iter().map(|p|encode(p)).collect::<Vec<_>>()});
     serde_json::to_writer(&mut file, &value)?;
     file.as_file().sync_all()?;
     let path = file.path().with_extension("pending");
@@ -151,6 +151,7 @@ pub struct Progress {
     total: AtomicU64,
     index: AtomicU64,
     phase: AtomicU8,
+    parallel: std::sync::atomic::AtomicBool,
 }
 
 impl Progress {
@@ -207,6 +208,9 @@ impl Transfer {
         let total = p.total.load(Relaxed);
         if self.queued.is_some() {
             return format!("Queued: {} files", self.count);
+        }
+        if p.parallel.load(Relaxed) {
+            return format!("Verified {done}/{} files", self.count);
         }
         let phase = if p.phase.load(Relaxed) == CopyPhase::Resume as u8 {
             "Checking saved prefix"
@@ -291,34 +295,170 @@ impl Explorer {
                 Some(path) => path,
                 None => journal(&journal_dir()?, &root, &paths, &target)?,
             };
-            for (i, path) in paths.iter().enumerate() {
-                progress.index.store(i as u64, Relaxed);
-                let dest = irafiles::insights::sync_destination(&root, &target, path)?;
-                let saved = restore(&record, path)?;
-                if let Err(e) = copy_resumable(
-                    path,
-                    &dest,
-                    saved.as_ref(),
-                    |r| checkpoint(&record, path, r),
-                    |phase, done, total| progress.checkpoint(phase, done, total),
-                ) {
-                    if e.kind() == io::ErrorKind::Interrupted {
-                        finish(&record)?;
-                    }
-                    return Err(io::Error::other(format!(
-                        "{i} completed. {}: {e}",
-                        path.display()
-                    )));
-                }
-            }
-            finish(&record)?;
+            copy_batch(&record, &root, &target, &paths, &progress)?;
             Ok(Outcome::Refresh)
         }));
     }
 }
+
+// Each slot is stable across retries, even when completed paths are skipped.
+fn slot(record: &Path, index: usize) -> PathBuf {
+    record.with_extension(format!("{index}.slot"))
+}
+
+fn copy_batch(
+    record: &Path,
+    root: &Path,
+    target: &Path,
+    paths: &[PathBuf],
+    progress: &Progress,
+) -> io::Result<()> {
+    use std::{
+        collections::HashMap,
+        sync::atomic::{AtomicBool, AtomicUsize},
+    };
+    let manifest: Value = serde_json::from_slice(&fs::read(record)?)?;
+    let original = decode(&manifest["paths"]);
+    let ids: HashMap<_, _> = original.iter().enumerate().map(|(i, p)| (p, i)).collect();
+    let separate = manifest["version"] == 2 && !record.with_extension("resume").try_exists()?;
+    let parallel = separate && paths.len() > 1 && ids.len() == original.len();
+    let workers = if parallel {
+        paths
+            .len()
+            .min(irafiles::operations::copy_workers(root, target))
+    } else {
+        1
+    };
+    progress.parallel.store(workers > 1, Relaxed);
+    let next = AtomicUsize::new(0);
+    let stopped = AtomicBool::new(false);
+    let completed = AtomicU64::new(0);
+    let run = || -> io::Result<()> {
+        while !stopped.load(Relaxed) {
+            let i = next.fetch_add(1, Relaxed);
+            let Some(path) = paths.get(i) else { break };
+            let index = *ids.get(path).ok_or(io::ErrorKind::InvalidData)?;
+            let side = if separate {
+                slot(record, index)
+            } else {
+                record.to_owned()
+            };
+            let dest = irafiles::insights::sync_destination(root, target, path)?;
+            let saved = restore(&side, path)?;
+            copy_resumable(
+                path,
+                &dest,
+                saved.as_ref(),
+                |resume| checkpoint(&side, path, resume),
+                |phase, done, total| {
+                    if workers == 1 {
+                        return progress.checkpoint(phase, done, total);
+                    }
+                    while progress.paused() {
+                        std::thread::sleep(Duration::from_millis(80));
+                    }
+                    progress.state.load(Relaxed) == CANCEL
+                },
+            )?;
+            let count = completed.fetch_add(1, Relaxed) + 1;
+            if workers > 1 {
+                progress.total.store(paths.len() as u64, Relaxed);
+                progress.done.fetch_max(count, Relaxed);
+            }
+            progress
+                .index
+                .fetch_max(count.min(paths.len() as u64 - 1), Relaxed);
+            if side != record {
+                fs::remove_file(side.with_extension("resume"))?;
+            }
+        }
+        Ok(())
+    };
+    let result = std::thread::scope(|scope| {
+        let jobs: Vec<_> = (0..workers)
+            .map(|_| {
+                scope.spawn(|| {
+                    let result = run();
+                    if result.is_err() {
+                        stopped.store(true, Relaxed)
+                    }
+                    result
+                })
+            })
+            .collect();
+        let mut failure = None;
+        for job in jobs {
+            if let Err(error) = job
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("Copy worker failed")))
+                && (failure.is_none() || error.kind() != io::ErrorKind::Interrupted)
+            {
+                failure = Some(error);
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    });
+    if let Err(e) = result {
+        if e.kind() == io::ErrorKind::Interrupted && progress.state.load(Relaxed) == CANCEL {
+            // Preserve interrupted checkpoints that still own a staged file.
+            let mut retained = false;
+            if separate {
+                for (i, path) in original.iter().enumerate() {
+                    let side = slot(record, i);
+                    if side.with_extension("resume").try_exists()? {
+                        if restore(&side, path)?.is_some() {
+                            retained = true;
+                        } else {
+                            fs::remove_file(side.with_extension("resume"))?;
+                        }
+                    }
+                }
+            }
+            if !retained {
+                finish(record)?;
+            }
+        }
+        return Err(io::Error::new(
+            e.kind(),
+            format!("{} completed. {e}", completed.load(Relaxed)),
+        ));
+    }
+    finish(record)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn independent_verified_copies_and_retry() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("from");
+        let target = temp.path().join("to");
+        fs::create_dir(&root)?;
+        fs::create_dir(&target)?;
+        let paths: Vec<_> = (0..12).map(|i| root.join(i.to_string())).collect();
+        for (i, path) in paths.iter().enumerate() {
+            fs::write(path, [i as u8; 2048])?;
+        }
+        let record = journal(temp.path(), &root, &paths, &target)?;
+        fs::write(target.join("4"), b"occupied")?;
+        assert!(copy_batch(&record, &root, &target, &paths, &Progress::default()).is_err());
+        assert_eq!(fs::read(target.join("4"))?, b"occupied");
+        fs::remove_file(target.join("4"))?;
+        let (remaining, retry) = pending(temp.path(), &root, &target)?;
+        copy_batch(
+            &retry.unwrap(),
+            &root,
+            &target,
+            &remaining,
+            &Progress::default(),
+        )?;
+        for (i, path) in paths.iter().enumerate() {
+            assert_eq!(fs::read(path)?, fs::read(target.join(i.to_string()))?);
+        }
+        assert_eq!(fs::read_dir(temp.path())?.count(), 2);
+        Ok(())
+    }
+
     #[test]
     fn recovery_is_scoped_and_never_replaces_files() -> io::Result<()> {
         let dir = tempfile::tempdir()?;

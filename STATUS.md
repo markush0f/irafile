@@ -2,6 +2,8 @@
 
 ## Rendimiento del explorador
 
+Copias verificadas con concurrencia limitada y reanudación por archivo. Pasaron cinco pruebas de transferencia, incluida la recuperación con destinos ocupados. Falta medir caudal por tipo de unidad.
+
 El ensayo NT conserva 4 y 32 KiB en producción. Con 100.000 entradas,
 los bloques mayores y la conversión concurrente con 64 KiB aumentaron la
 mediana frente al lector actual. Pasaron formato, Clippy, las cuatro pruebas

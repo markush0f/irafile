@@ -1,5 +1,7 @@
 # Arquitectura de IraFiles
 
+Las copias verificadas usan el menor límite entre origen y destino. Se admite un archivo en medios desconocidos o rotatorios, dos en red y cuatro sin penalización de búsqueda. El manifiesto v2 identifica cada registro de reanudación por su posición original, incluso al omitir destinos ocupados. Los lotes antiguos siguen en serie.
+
 IraFiles es una biblioteca de Rust para gestionar archivos en Windows. El
 primer objetivo es explorar directorios locales en NTFS con poca latencia
 y memoria acotada. La [aplicación de escritorio](ui/README.md) es un

@@ -4,6 +4,59 @@ use crate::index::is_link;
 use crate::{Engine, Location, Task, engine::remote};
 use std::{ffi::OsString, sync::Arc};
 
+/// Conservative verified-copy concurrency. Call on a worker because probing
+/// the volume may block. Unknown media and rotational drives stay serial.
+pub fn copy_workers(source: &Path, target: &Path) -> usize {
+    fn limit(path: &Path) -> usize {
+        use std::{
+            os::windows::fs::OpenOptionsExt,
+            path::{Component, Prefix},
+        };
+        use windows_sys::Win32::System::{IO::DeviceIoControl, Ioctl::*};
+        if remote(path, Location::Local) {
+            return 2;
+        }
+        let Some(Component::Prefix(prefix)) = path.components().next() else {
+            return 1;
+        };
+        let Prefix::Disk(letter) = prefix.kind() else {
+            return 1;
+        };
+        let volume = format!(r"\\.\{}:", char::from(letter));
+        let Ok(file) = std::fs::OpenOptions::new().access_mode(0).open(volume) else {
+            return 1;
+        };
+        let query = STORAGE_PROPERTY_QUERY {
+            PropertyId: StorageDeviceSeekPenaltyProperty,
+            QueryType: PropertyStandardQuery,
+            ..Default::default()
+        };
+        let mut response = [0u8; size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>()];
+        let mut returned = 0;
+        // SAFETY: this synchronous call borrows a live file, initialized
+        // property query and bounded writable output only until it returns.
+        let ok = unsafe {
+            DeviceIoControl(
+                file.as_raw_handle(),
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                std::ptr::from_ref(&query).cast(),
+                size_of_val(&query) as u32,
+                response.as_mut_ptr().cast(),
+                response.len() as u32,
+                &mut returned,
+                std::ptr::null_mut(),
+            )
+        };
+        let offset = std::mem::offset_of!(DEVICE_SEEK_PENALTY_DESCRIPTOR, IncursSeekPenalty);
+        if ok != 0 && returned as usize > offset && response[offset] == 0 {
+            4
+        } else {
+            1
+        }
+    }
+    limit(source).min(limit(target))
+}
+
 /// One operation on trusted absolute paths. All destinations must be unused.
 pub enum Operation {
     CopyVerified {

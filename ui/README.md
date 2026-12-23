@@ -215,9 +215,11 @@ completo. No requiere activar el diario ni cambia el índice guardado.
 - **Verified copy** copia archivos regulares al otro panel sin sobrescribir.
   Verifica byte a byte el flujo principal. Omite marcas de tiempo, permisos
   y flujos alternativos, incluida la información de procedencia de Internet.
-  Usar solo para datos de confianza. Cada lote tiene velocidad, progreso,
-  pausa, reanudación y cancelación. Los lotes se ejecutan en orden.
-  La barra indica por separado copia y verificación.
+  Usar solo para datos de confianza. Los lotes se ejecutan en orden y
+  admiten pausa, reanudación y cancelación. En serie se indica velocidad
+  y fase. En paralelo se cuentan archivos terminados, hasta cuatro copias
+  simultáneas en SSD y dos en red. Los registros de reanudación se guardan
+  por archivo. Los lotes antiguos se recuperan en serie.
   Cancelar deja intactos los archivos ya publicados.
   El lote activo guarda sus rutas en %LOCALAPPDATA%\IraFiles\transfers.
   Tras un error o cierre inesperado, abre los mismos paneles con el mismo

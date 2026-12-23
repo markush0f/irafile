@@ -4,6 +4,8 @@ El objetivo inmediato es medir y mejorar el recorrido de directorios en
 Windows sin perder precisión ni exigir permisos de administrador. El alcance
 y los contratos están en [ARCHITECTURE.md](ARCHITECTURE.md).
 
+Implementados los límites de concurrencia por medio en la copia verificada. Pendiente medir el caudal en SSD, HDD y SMB.
+
 ## 0.1 Arquitectura inicial · documentada
 
 Ya existen el listado de un nivel, la consola, pruebas de integración y una medición
