@@ -149,8 +149,8 @@ impl Palette {
     }
 }
 
-const TAB_HEIGHT: f32 = 40.;
-const TOOLBAR_HEIGHT: f32 = 48.;
+const TAB_HEIGHT: f32 = 44.;
+const TOOLBAR_HEIGHT: f32 = 44.;
 const HEADER_HEIGHT: f32 = TAB_HEIGHT + TOOLBAR_HEIGHT;
 
 const FOLDER: &str = "\u{e8b7}";
@@ -277,6 +277,58 @@ fn tab_enter(view: Div, id: u64, enabled: bool) -> AnyElement {
     .into_any_element()
 }
 
+fn divider(colors: Palette) -> Div {
+    div()
+        .flex_shrink_0()
+        .w(px(1.))
+        .h(px(21.))
+        .mx(px(7.))
+        .bg(rgb(colors.track))
+}
+
+fn header_folder(color: u32) -> Div {
+    // Draw the outline in two parts so the tab opens into the folder body.
+    div()
+        .relative()
+        .flex_shrink_0()
+        .w(px(17.))
+        .h(px(14.))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(px(9.))
+                .h(px(5.))
+                .rounded_t(px(2.))
+                .border_2()
+                .border_b_0()
+                .border_color(rgb(color)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(3.))
+                .left_0()
+                .w_full()
+                .bottom_0()
+                .rounded_b(px(3.))
+                .border_2()
+                .border_t_0()
+                .border_color(rgb(color)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(3.))
+                .right_0()
+                .w(px(10.))
+                .h(px(2.))
+                .rounded_tr(px(2.))
+                .bg(rgb(color)),
+        )
+}
+
 fn row() -> Div {
     div().flex().flex_row().items_center()
 }
@@ -336,10 +388,7 @@ impl Explorer {
         action: Action,
         cx: &mut Context<Explorer>,
     ) -> Stateful<Div> {
-        let hover = match &action {
-            Action::Switch(i) if *i == self.active && self.theme == Theme::Dark => GRAPHITE,
-            _ => self.theme.palette().accent,
-        };
+        let hover = self.theme.palette().accent;
         row()
             .id(id)
             .hover(|s| s.text_color(rgb(hover)))
@@ -1018,43 +1067,62 @@ impl Explorer {
             .child(footer)
     }
 
-    fn tabs(&self, cx: &mut Context<Self>) -> Div {
+    fn tabs(&self, compact: bool, cx: &mut Context<Self>) -> Div {
         let colors = self.theme.palette();
+        let t = self.tab();
         row()
             .h(px(TAB_HEIGHT))
-            .when(self.theme == Theme::Light, |s| s.bg(rgb(colors.surface)))
+            .text_size(px(14.))
             .flex_shrink_0()
-            .pl(px(4.))
-            .pr(px(12.))
-            .gap(px(10.))
+            .border_b_1()
+            .border_color(rgb(colors.track))
+            .px(px(12.))
+            .gap(px(4.))
+            .when(!self.sidebar.visible, |s| {
+                s.child(self.tool("sb-show", "\u{e8a0}", Action::ToggleSidebar, true, cx))
+            })
+            .child(self.tool("back", "\u{e72b}", Action::Back, !t.back.is_empty(), cx))
+            .child(self.tool(
+                "forward",
+                "\u{e72a}",
+                Action::Forward,
+                !t.forward.is_empty(),
+                cx,
+            ))
+            .child(self.tool(
+                "up",
+                "\u{e74a}",
+                Action::Parent,
+                t.root.parent().is_some(),
+                cx,
+            ))
+            .child(divider(colors))
             .child(
                 row()
                     .id("tabs")
                     .min_w_0()
                     .overflow_x_scroll()
-                    .px(px(10.))
-                    .gap(px(10.))
+                    .gap(px(5.))
                     .children(self.tabs.iter().enumerate().map(|(i, t)| {
                         let active = i == self.active;
-                        let graphite_tab = active && self.theme == Theme::Dark;
                         let item = row()
-                            .w(px(178.))
+                            .w(px(if compact { 136. } else { 164. }))
                             .relative()
-                            .h_full()
+                            .h(px(32.))
                             .flex_shrink_0()
                             .px(px(4.))
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(gpui::transparent_black())
                             .when(active, |s| {
                                 s.font_weight(FontWeight::SEMIBOLD)
-                                    .when(self.theme == Theme::Light, |s| {
-                                        s.bg(rgb(colors.canvas)).rounded_t_lg()
-                                    })
-                                    .when(graphite_tab, |s| {
-                                        s.bg(rgb(LAVENDER)).rounded_t_lg().text_color(rgb(GRAPHITE))
-                                    })
+                                    .bg(rgb(colors.selection))
+                                    .border_color(gpui::rgba((colors.accent << 8) | 0x40))
                                     .when(self.theme == Theme::Black, |s| {
                                         s.child(tab_underline(self.tab_switch, self.motion))
                                     })
                             })
+                            .when(!active, |s| s.hover(|h| h.bg(rgb(colors.surface))))
                             .when_some(
                                 self.drop_pulse
                                     .as_ref()
@@ -1085,31 +1153,54 @@ impl Explorer {
                                 .pl(px(8.))
                                 .justify_start()
                                 .gap(px(10.))
-                                .child(if graphite_tab {
-                                    div()
-                                        .font_family("Segoe MDL2 Assets")
-                                        .text_color(rgb(GRAPHITE))
-                                        .child(FOLDER)
+                                .child(header_folder(if active {
+                                    colors.accent
                                 } else {
-                                    icon(FOLDER, GOLD, 14.)
-                                })
+                                    colors.muted
+                                }))
                                 .child(div().truncate().child(label(&t.root))),
                             )
-                            .when(self.tabs.len() > 1, |s| {
-                                s.child(
-                                    self.button(("close", i), Action::Close(i), cx)
-                                        .size(px(22.))
-                                        .child(icon(
-                                            "\u{e711}",
-                                            if graphite_tab { GRAPHITE } else { colors.muted },
-                                            10.,
-                                        )),
-                                )
-                            });
+                            .child(
+                                self.button(("close", i), Action::Close(i), cx)
+                                    .size(px(22.))
+                                    .flex_shrink_0()
+                                    .rounded_md()
+                                    .hover(|s| s.bg(rgb(colors.track)))
+                                    .child(icon(
+                                        "\u{e711}",
+                                        if active { colors.ink } else { colors.muted },
+                                        10.,
+                                    )),
+                            );
                         tab_enter(item, t.id, self.motion && self.opened_tab == Some(t.id))
                     })),
             )
+            .child(divider(colors))
             .child(self.tool("add", "\u{e710}", Action::NewTab, true, cx))
+            .child(div().flex_1())
+            .child(divider(colors))
+            .child(
+                self.button("palette", Action::Prompt(Edit::Palette), cx)
+                    .flex_shrink_0()
+                    .h(px(32.))
+                    .px_2()
+                    .gap_3()
+                    .when(compact, |s| s.child(icon("\u{e712}", colors.ink, 16.)))
+                    .when(!compact, |s| {
+                        s.child("Actions").child(
+                            div()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .bg(rgb(colors.surface))
+                                .border_1()
+                                .border_color(rgb(colors.track))
+                                .rounded_md()
+                                .px(px(7.))
+                                .py(px(2.))
+                                .child("Ctrl + K"),
+                        )
+                    }),
+            )
     }
 
     fn toolbar(&self, compact: bool, cx: &mut Context<Self>) -> Div {
@@ -1117,14 +1208,22 @@ impl Explorer {
         let t = self.tab();
         let address = self.edit == Edit::Address;
         let search = self.edit == Edit::Search;
+
+        let filtering = search || !t.query.is_empty();
         let mut path = row()
             .id("path")
-            .h(px(36.))
+            .h(px(34.))
             .min_w_0()
             .flex_1()
             .bg(rgb(colors.canvas))
-            .when(address, |s| s.child(underline(colors.accent)))
-            .px(px(10.))
+            .border_1()
+            .rounded_lg()
+            .border_color(rgb(if address || search {
+                colors.accent
+            } else {
+                colors.track
+            }))
+            .px(px(9.))
             .overflow_hidden();
         if address {
             path = path.child(enter(
@@ -1143,11 +1242,13 @@ impl Explorer {
             path = path.child(
                 self.button("edit-path", Action::Address, cx)
                     .size(px(24.))
-                    .child(icon(FOLDER, VIOLET, 15.)),
+                    .child(header_folder(colors.accent)),
             );
             for (i, p) in crumbs.into_iter().enumerate() {
                 path = path
-                    .child(icon("\u{e76c}", colors.muted, 10.).mx(px(4.)))
+                    .when(i > 0, |s| {
+                        s.child(div().text_color(rgb(colors.muted)).mx(px(3.)).child("/"))
+                    })
                     .child(destination(
                         self.button(
                             ("crumb", i),
@@ -1161,6 +1262,9 @@ impl Explorer {
                         .h(px(27.))
                         .px(px(5.))
                         .min_w_0()
+                        .font_family("Consolas")
+                        .text_size(px(15.))
+                        .when(p == t.root, |s| s.font_weight(FontWeight::BOLD))
                         .child(div().truncate().child(label(p))),
                         p.to_owned(),
                         cx,
@@ -1172,118 +1276,69 @@ impl Explorer {
                     .h_full(),
             );
         }
-        let empty = t.query.is_empty();
-        let search_view = if search {
-            self.filter_input.render(
-                "Filter this folder",
-                colors.ink,
-                colors.muted,
-                colors.selection,
-            )
-        } else {
-            div()
-                .truncate()
-                .text_color(rgb(if empty { colors.muted } else { colors.ink }))
-                .child(if empty {
-                    "Filter this folder".to_owned()
-                } else {
-                    t.query.clone()
-                })
-        };
+
+        if filtering {
+            path = path.child(divider(colors));
+        }
+        let filter = self
+            .button("search", Action::Search, cx)
+            .h_full()
+            .gap(px(8.))
+            .flex_shrink_0()
+            .child(enter(
+                icon(
+                    "\u{e721}",
+                    if filtering { colors.accent } else { colors.ink },
+                    16.,
+                ),
+                "search-focus",
+                self.motion && search,
+            ))
+            .when(filtering, |s| {
+                s.w(px(if compact { 138. } else { 190. }))
+                    .justify_start()
+                    .child(if search {
+                        self.filter_input.render(
+                            "Filter this folder",
+                            colors.ink,
+                            colors.muted,
+                            colors.selection,
+                        )
+                    } else {
+                        div().truncate().child(t.query.clone())
+                    })
+            })
+            .when(!filtering, |s| s.w(px(26.)));
         row()
             .px(px(16.))
             .h(px(TOOLBAR_HEIGHT))
             .flex_shrink_0()
             .gap(px(4.))
-            .when(!self.sidebar.visible, |s| {
-                s.child(self.tool("sb-show", "\u{e8a0}", Action::ToggleSidebar, true, cx))
-            })
-            .child(self.tool("back", "\u{e72b}", Action::Back, !t.back.is_empty(), cx))
-            .child(self.tool(
-                "forward",
-                "\u{e72a}",
-                Action::Forward,
-                !t.forward.is_empty(),
-                cx,
-            ))
-            .child(self.tool(
-                "up",
-                "\u{e74a}",
-                Action::Parent,
-                t.root.parent().is_some(),
-                cx,
-            ))
-            .child(path.ml(px(7.)))
-            .child(
-                row()
-                    .ml(px(8.))
-                    .w(px(if compact { 156. } else { 194. }))
-                    .flex_shrink_0()
-                    .h(px(36.))
-                    .px(px(10.))
-                    .bg(rgb(match self.theme {
-                        Theme::Light => 0xf1efe9,
-                        Theme::Dark => 0x20222b,
-                        Theme::Black => colors.canvas,
-                    }))
-                    .rounded_md()
-                    .when(self.theme == Theme::Dark, |s| {
-                        s.border_1().border_color(rgb(colors.track))
-                    })
-                    .when(search, |s| s.child(underline(colors.accent)))
-                    .child(
-                        self.button("search", Action::Search, cx)
-                            .justify_start()
-                            .gap(px(9.))
-                            .h_full()
-                            .flex_1()
-                            .min_w_0()
-                            .child(enter(
-                                icon(
-                                    "\u{e721}",
-                                    if search { colors.accent } else { colors.muted },
-                                    14.,
-                                ),
-                                "search-focus",
-                                self.motion && search,
-                            ))
-                            .child(search_view),
-                    )
-                    .when(empty && !search && !compact, |s| {
-                        s.child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(rgb(colors.muted))
-                                .px(px(5.))
-                                .py(px(1.))
-                                .child("Ctrl+F"),
-                        )
-                    })
-                    .when(!empty, |s| {
-                        s.child(
-                            self.button("clear", Action::Reset, cx)
-                                .size(px(20.))
-                                .child(icon("\u{e711}", colors.muted, 11.)),
-                        )
-                    }),
-            )
+            .child(path.child(filter).when(filtering, |s| {
+                s.child(
+                    self.button("clear", Action::Reset, cx)
+                        .size(px(22.))
+                        .flex_shrink_0()
+                        .child(icon("\u{e711}", colors.muted, 11.)),
+                )
+            }))
+            .child(divider(colors))
             .child(self.tool("preview-pane", "\u{e8a1}", Action::Preview, true, cx))
-            .child(
-                self.button("palette", Action::Prompt(Edit::Palette), cx)
-                    .flex_shrink_0()
-                    .h(px(32.))
-                    .px_2()
-                    .gap_2()
-                    .child(icon("\u{e712}", colors.ink, 16.))
-                    .when(!compact, |s| {
-                        s.child("Actions").child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(rgb(colors.muted))
-                                .child("Ctrl+K"),
-                        )
-                    }),
-            )
+            .child(self.tool(
+                "view-mode",
+                "\u{e8fd}",
+                Action::Layout(self.next_layout()),
+                true,
+                cx,
+            ))
+    }
+
+    fn next_layout(&self) -> Layout {
+        match self.tab().view.layout {
+            Layout::Details => Layout::Grid,
+            Layout::Grid => Layout::List,
+            Layout::List => Layout::Details,
+        }
     }
 
     fn cell(
@@ -1980,12 +2035,19 @@ impl Render for Navigation {
                 if rail {
                     explorer.sidebar(cx)
                 } else {
+                    let width = f32::from(window.viewport_size().width)
+                        - if explorer.sidebar.visible {
+                            explorer.sidebar.width
+                        } else {
+                            0.
+                        };
+                    let compact = width < 696.;
                     div()
                         .size_full()
                         .flex()
                         .flex_col()
-                        .child(explorer.tabs(cx))
-                        .child(explorer.toolbar(window.viewport_size().width < px(940.), cx))
+                        .child(explorer.tabs(compact, cx))
+                        .child(explorer.toolbar(compact, cx))
                 }
             })
             .unwrap_or_else(|_| div())
@@ -2276,11 +2338,6 @@ impl Explorer {
                 .child(icon(glyph, if active { ink } else { muted }, 12.))
                 .child(title)
         };
-        let next_layout = match self.tab().view.layout {
-            Layout::Details => Layout::Grid,
-            Layout::Grid => Layout::List,
-            Layout::List => Layout::Details,
-        };
         row()
             .h(px(36.))
             .px(px(16.))
@@ -2348,7 +2405,7 @@ impl Explorer {
                 "cb-view",
                 "\u{e8fd}",
                 "View",
-                Action::Layout(next_layout),
+                Action::Layout(self.next_layout()),
                 true,
                 cx,
             ))

@@ -57,7 +57,10 @@ Las rutas UNC usan la cola remota. Una unidad mapeada puede usar la local.
 GPUI reutiliza la composición del lateral y la cabecera mediante dos vistas
 en caché. Los cambios de navegación, edición y configuración invalidan las
 vistas afectadas. Seleccionar filas o abrir la vista previa conserva ambas.
-La cabecera suma 40 px de pestañas y 48 px de navegación. La caché y el
+La cabecera tiene dos filas de 44 px. La superior reúne navegación, pestañas
+flotantes y acciones. La inferior integra ruta, filtro, vista previa y cambio
+de vista. Por debajo de 696 px de ancho útil se compactan las pestañas,
+la ruta y el menú. La caché y el
 indicador de carga comparten esa altura. El lateral (`sidebar.rs`) mide
 244 px por defecto (redimensionable entre 180 y 420 px y ocultable con
 `Ctrl + B`), adapta sus colores al tema activo y mantiene un árbol de
@@ -65,7 +68,7 @@ carpetas asíncrono sobre `Engine::open` (máximo 16 niveles y 250
 subcarpetas por nodo) con secciones plegables (`QUICK ACCESS`, `FAVORITES`,
 `THIS PC`, `RECENT`), menú contextual nativo por nodo y caché GPUI en
 `Navigation::Rail`. La línea
-inferior de la pestaña activa y el contorno completo de las filas y celdas
+inferior de la pestaña activa en OLED Black y el contorno de las filas y celdas
 seleccionadas se superponen sin alterar sus dimensiones. Los indicadores
 de espera y arrastre aprovechan los fotogramas de las operaciones activas.
 Con animaciones activas (`self.motion`), las pestañas nuevas entran en

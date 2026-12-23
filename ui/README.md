@@ -234,15 +234,18 @@ can show provisional rows while loading. Selection becomes available when the
 listing is complete. Hovering over an eligible local folder for 150 ms can
 start reading it in advance.
 
-**Graphite** is the default theme. It uses a lavender active tab with dark
-text, a dark gray list, a violet selection with a one-pixel border, and
+**Graphite** is the default theme. It uses a floating violet tab with a lavender
+folder outline, a dark gray list, a violet selection with a one-pixel border, and
 monochrome sidebar icons. Press **Ctrl + K** and search for **Theme** to cycle
 through OLED Black, Graphite, and Ivory. Ivory uses a light background and a
 green selection. OLED Black uses white outlines and underlines. Documents
-keep a dark background for syntax highlighting. Icons use 80% opacity.
+keep a dark background for syntax highlighting.
 
-The **+** button opens a tab. Narrow windows show the last path segment and
-collapse **Actions** into a three-dot menu.
+The top row groups navigation arrows, tabs, **+** for a new tab, and **Actions**.
+The second row shows the path with the current folder in bold. Click the
+magnifying glass to filter the folder in place. The two buttons to its right
+toggle the preview pane and cycle through views. When space is tight, the path
+shows only the current folder and **Actions** becomes a three-dot menu.
 
 ### Motion
 

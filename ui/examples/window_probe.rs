@@ -231,8 +231,8 @@ fn capture(hwnd: HWND, out: &Path, name: &str) {
 }
 
 fn palette(hwnd: HWND, text: &str) {
-    // Center of the navigation row below the 40 px tab strip.
-    let point = (64 << 16) | 990;
+    // Actions sits at the right edge of the top row.
+    let point = (22 << 16) | 990;
     send(hwnd, WM_MOUSEMOVE, 0, point);
     send(hwnd, WM_LBUTTONDOWN, 1, point);
     send(hwnd, WM_LBUTTONUP, 0, point);
