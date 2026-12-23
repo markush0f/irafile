@@ -2,6 +2,8 @@
 
 ## Rendimiento del explorador
 
+En 100.000 archivos locales la mediana de navegación visual bajó de 61,70 a 27,95 ms. El servicio de listado completo bajó de 54,12 a 47,51 ms. [Método y límites](benchmarks/README.md). Próximo paso verificable, repetir con caché fría y medir el tiempo hasta que se habilita la selección.
+
 Listados compactos progresivos, precarga local y vigilancia compartida integrados. Se conservan las rutas nativas y se limita la selección durante la carga para impedir acciones por posición sobre resultados provisionales.
 
 Índices por raíz y paginación con comodines. Motor y caché pasaron 11 pruebas, una omitida. Se mantiene la carga secuencial porque mapear el archivo no redujo la mediana en 10.000 entradas.

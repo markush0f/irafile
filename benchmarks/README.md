@@ -1,5 +1,30 @@
 # Referencia de rendimiento de IraFiles
 
+## Navegación y listado de IraFiles · 23 de diciembre de 2026
+
+Windows, NTFS local en SSD NVMe, release, datos sintéticos, caché del sistema caliente sin purga. Carga externa sin controlar. IraFiles anterior procede de `edeaca3`. El piloto, el arranque y el servicio usaron versiones intermedias del listado compacto. La navegación se repitió tras integrar la vigilancia y la carga asíncrona de unidades.
+
+| Mediana / p95 en ms | IraFiles anterior | IraFiles compacto |
+|---|---:|---:|
+| [Abrir ventana](2026-12-23/startup.csv) | 396,87 / 452,70 | 395,40 / 413,22 |
+| [Navegar desde la carpeta superior](2026-12-23/navigation.csv) | 61,70 / 78,31 | 27,95 / 28,75 |
+| [Servicio anterior](2026-12-23/service-before.csv) | 54,12 / 63,04 | — |
+| [Servicio compacto](2026-12-23/service-after.csv) | — | 47,51 / 52,85 |
+
+Desde la raíz, usar ejecutables de confianza y un escritorio interactivo. Las ventanas se abren y cierran automáticamente. El orden de rutas fija los identificadores 0 y 1.
+
+```powershell
+cargo run --release --example compare -- $carpeta
+cargo run --release --example window -- 100000 $anterior $actual
+cargo run --release --example window -- 100000 --navigate $anterior $actual
+```
+
+El servicio mide 31 rondas tras el calentamiento sobre 100.000 entradas sintéticas, con un 10 % de directorios. Cada muestra es la mediana de nueve aperturas sin caché del motor. El ejemplo lee una carpeta existente de ese tamaño. Se excluye la impresión.
+
+La ventana usa 100.000 archivos vacíos, perfiles temporales por programa y rotación de orden. Se excluye la ronda 0. Con siete muestras el p95 es el máximo. `window_us` empieza al lanzar el proceso. En navegación se envían Esc, flecha abajo y Enter a la ventana hija. `visible_strip_us` mide desde Enter hasta la primera captura de una franja de 160 píxeles de alto que coincide con la última de 1,1 s. Se usa PrintWindow con pausas de 6 ms. Se comprueba que aumente el detalle visual. Puede haber coincidencias transitorias. No demuestra que todas las filas estén disponibles o que la selección esté habilitada. Durante el arranque pueden aparecer diálogos, por eso solo se compara la aparición de la ventana.
+
+CPU y memoria corresponden al proceso hijo al final del muestreo. En navegación las medianas de memoria residente fueron 83,34 y 74,07 MB respectivamente. La CPU de IraFiles subió de 656 a 672 ms de mediana para el proceso entero. Ver también el [piloto](2026-12-23/navigation-pilot.csv). Faltan caché fría, SMB y otros equipos.
+
 ## Lectura NT ampliada · 23 de diciembre de 2026
 
 El banco `cargo bench --bench engine -- --interactive --full` compara `load` con `load_mapped` en Windows. Ambos validan y reconstruyen el índice. El segundo mapea una copia privada de prueba sin permitir escrituras concurrentes. En 10.000 entradas, mediana/p95 de 0,762/0,982 ms y 0,785/0,982 ms respectivamente. Ver [serie](2026-12-23/interactive.csv).
