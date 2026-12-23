@@ -102,6 +102,15 @@ pub struct Search {
     pub error: Option<String>,
 }
 
+fn root_key(root: &std::path::Path) -> u64 {
+    // Stable FNV-1a file name. The snapshot header is authoritative.
+    root.as_os_str()
+        .as_encoded_bytes()
+        .iter()
+        .fold(0xcbf29ce484222325, |h, &v| {
+            (h ^ u64::from(v)).wrapping_mul(0x100000001b3)
+        })
+}
 impl Search {
     pub fn start(&mut self, root: PathBuf, engine: &Arc<Engine>) {
         *self = Self::default();
@@ -153,7 +162,14 @@ impl Search {
         *self = Self::default();
         self.saved = true;
         let result = (|| {
-            let cache = super::session::cache_path()?;
+            let legacy = super::session::cache_path()?;
+            let cache = legacy.with_file_name(format!("search-{:016x}.idx", root_key(&root)));
+            // Index::load also checks the exact native root before returning results.
+            let cache = if !rebuild && !cache.try_exists()? {
+                legacy
+            } else {
+                cache
+            };
             if rebuild {
                 engine.save_index(root, cache)
             } else {
@@ -231,11 +247,10 @@ impl Search {
                 since: parsed.since,
                 ..Default::default()
             };
-            let task = if self.offset == 0
-                && let Some(pat) = parsed.contains.as_deref()
+            let task = if let Some(pat) = parsed.contains.as_deref()
                 && (pat.contains('*') || pat.contains('?'))
             {
-                engine.search_glob(
+                engine.search_glob_page(
                     index.clone(),
                     Query {
                         contains: None,
@@ -243,6 +258,7 @@ impl Search {
                     },
                     pat,
                     true,
+                    self.offset,
                     PAGE + 1,
                 )
             } else {

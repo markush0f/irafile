@@ -416,11 +416,24 @@ impl Engine {
         fold_ascii: bool,
         limit: usize,
     ) -> io::Result<Task<Vec<PathBuf>>> {
+        self.search_glob_page(index, query, pattern, fold_ascii, 0, limit)
+    }
+
+    /// Skip matching entries before constructing paths for the requested page.
+    pub fn search_glob_page(
+        &self,
+        index: Arc<Index>,
+        query: crate::Query<'_>,
+        pattern: &str,
+        fold_ascii: bool,
+        offset: usize,
+        limit: usize,
+    ) -> io::Result<Task<Vec<PathBuf>>> {
         self.search_job(
             index,
             query,
             Some((pattern.to_owned(), fold_ascii)),
-            0,
+            offset,
             limit,
         )
     }
@@ -451,6 +464,7 @@ impl Engine {
             let hits = match pattern {
                 Some((text, fold)) => index
                     .search_glob_until(query, &text, fold, cancelled)
+                    .skip(offset)
                     .take(limit)
                     .map(|h| h.path())
                     .collect(),

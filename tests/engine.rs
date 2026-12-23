@@ -48,6 +48,18 @@ fn background_globs_own_the_pattern_and_limit_results() -> io::Result<()> {
         true,
         1,
     )?;
+    let second = engine.search_glob_page(
+        index.clone(),
+        Query {
+            extension: Some("txt".as_ref()),
+            ..Default::default()
+        },
+        &pattern,
+        true,
+        1,
+        1,
+    )?;
+    assert_eq!(second.wait(WAIT)?, vec![dir.0.join("alpha2.txt")]);
     drop(pattern);
     assert_eq!(task.wait(WAIT)?, vec![dir.0.join("alpha.txt")]);
     assert!(

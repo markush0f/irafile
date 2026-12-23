@@ -55,15 +55,15 @@ fn encode_name(out: &mut Vec<u8>, name: &OsStr) -> io::Result<()> {
     Ok(())
 }
 
-struct Cursor {
-    file: fs::File,
+struct Cursor<R> {
+    file: R,
     buffer: Vec<u8>,
     position: usize,
     end: usize,
     remaining: usize,
     hash: crc32fast::Hasher,
 }
-impl Cursor {
+impl<R: Read> Cursor<R> {
     #[cold]
     fn refill(&mut self, n: usize) -> io::Result<()> {
         if n > self.remaining {
@@ -224,10 +224,24 @@ impl Index {
     pub(crate) fn load_until(
         root: &Path,
         path: &Path,
-        mut cancelled: impl FnMut() -> bool,
+        cancelled: impl FnMut() -> bool,
     ) -> io::Result<Self> {
         let file = fs::File::open(path)?;
         let len = file.metadata()?.len();
+        Self::decode(root, file, len, cancelled)
+    }
+
+    /// Validate and load an entire saved snapshot, including its root and checksum.
+    pub fn from_snapshot(root: &Path, bytes: &[u8]) -> io::Result<Self> {
+        Self::decode(root, bytes, bytes.len() as u64, || false)
+    }
+
+    fn decode(
+        root: &Path,
+        file: impl Read,
+        len: u64,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> io::Result<Self> {
         if !(20..=MAX_BYTES).contains(&len) {
             return Err(invalid());
         }

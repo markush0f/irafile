@@ -106,6 +106,23 @@ pub fn run(full: bool) -> io::Result<String> {
         || Index::load(root, &path),
         |v| assert_eq!(v.len(), n),
     )?;
+    measure(
+        &mut out,
+        "load_mapped",
+        n,
+        || {
+            use std::os::windows::fs::OpenOptionsExt;
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(&path)?;
+            // SAFETY: this fixture owns the snapshot, closed its writer and
+            // excludes concurrent writes and replacement while the mapping lives.
+            let map = unsafe { memmap2::Mmap::map(&file)? };
+            Index::from_snapshot(root, &map)
+        },
+        |v| assert_eq!(v.len(), n),
+    )?;
     let index = std::sync::Arc::new(index);
     measure(
         &mut out,

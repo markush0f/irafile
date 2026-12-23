@@ -2,6 +2,8 @@
 
 ## Lectura NT ampliada · 23 de diciembre de 2026
 
+El banco `cargo bench --bench engine -- --interactive --full` compara `load` con `load_mapped` en Windows. Ambos validan y reconstruyen el índice. El segundo mapea una copia privada de prueba sin permitir escrituras concurrentes. En 10.000 entradas, mediana/p95 de 0,762/0,982 ms y 0,785/0,982 ms respectivamente. Ver [serie](2026-12-23/interactive.csv).
+
 `cargo bench --bench engine -- --batches --full` compara también 128 y
 256 KiB fijos, FileFullDirectoryInformation con 4 y 64 KiB, y conversión
 de registros en 1, 2 y 4 hilos con 4 y 64 KiB. Las colas acotadas conservan

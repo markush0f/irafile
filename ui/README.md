@@ -168,7 +168,8 @@ recursiva muestra 200 rutas por página con Previous y Next. Consulta las
 notificaciones de Windows cada 450 ms. Si falla la vigilancia intenta un
 índice temporal estático. Para guardar una instantánea usa **Rebuild and
 replace saved search index** sobre una carpeta que no contenga la caché.
-Sustituye el único índice en %LOCALAPPDATA%\IraFiles\search.idx.
+Cada raíz guarda su índice en %LOCALAPPDATA%\IraFiles\search-<clave>.idx.
+Si aún no existe, la apertura intenta leer el antiguo search.idx.
 **Search saved index** exige la misma raíz. Puede mostrar rutas antiguas.
 
 **Live NTFS search with USN Journal** abre una búsqueda en vivo separada.

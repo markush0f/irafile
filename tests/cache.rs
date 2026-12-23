@@ -32,7 +32,10 @@ fn persisted_index_round_trips_and_rejects_damage() -> io::Result<()> {
     );
     assert!(Index::load(&dir.0, &cache).is_err());
     let mut data = fs::read(&cache)?;
+    assert_eq!(Index::from_snapshot(&root, &data)?.len(), loaded.len());
+    assert!(Index::from_snapshot(&root, &data[..data.len() - 1]).is_err());
     data[16] ^= 1;
+    assert!(Index::from_snapshot(&root, &data).is_err());
     fs::write(&cache, data)?;
     assert!(Index::load(&root, &cache).is_err());
     fs::write(&cache, b"unrelated file")?;
