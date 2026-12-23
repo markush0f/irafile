@@ -1,8 +1,7 @@
-<p align="center">
-  <img src="ira-files.png" width="128" height="128" alt="IraFiles app icon">
-</p>
-
-<h1 align="center">IraFiles</h1>
+<h1 align="center">
+  <img src="ira-files.png" width="176" height="176" alt=""><br>
+  IraFiles
+</h1>
 
 IraFiles is a Windows file manager built with Rust and GPUI. Browse large folders,
 search a directory tree, and compare or copy files between two panes. The Rust

@@ -2,7 +2,7 @@
 
 La barra inferior deja libre el área de mensajes en reposo. Conserva recuento, controles de vista, selección, progreso y errores. La portada mantiene el icono del ejecutable y comparte con la guía de escritorio una captura nueva de la compilación release en Graphite con datos sintéticos. Se comprobó visualmente que no aparece el indicador de reposo. Pasaron formato, Clippy, compilación release y 29 pruebas de interfaz, con cuatro omitidas. La instalación abierta conserva su versión anterior.
 
-Portada del repositorio y guía de escritorio en inglés. La cabecera del README muestra el mismo `ira-files.png` que usa el ejecutable, a 128 px. Se verificaron la ruta y las dimensiones del PNG original (2048 × 2048), los 13 enlaces locales de las guías y sus referencias, y ambos ejemplos de consola en release. Los documentos técnicos siguen en español.
+Portada del repositorio y guía de escritorio en inglés. El README agrupa el icono del ejecutable (`ira-files.png`, mostrado a 176 px) y el título en un único encabezado para reducir el espacio entre ambos. Se verificaron la ruta y las dimensiones del PNG original (2048 × 2048), los 13 enlaces locales de las guías y sus referencias, y ambos ejemplos de consola en release. Los documentos técnicos siguen en español.
 
 ## Rendimiento del explorador
 
