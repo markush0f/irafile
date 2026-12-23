@@ -1,5 +1,22 @@
 # Referencia de rendimiento de IraFiles
 
+## Copia verificada · 23 de diciembre de 2026
+
+```powershell
+cargo test --release --manifest-path ui/Cargo.toml verified_copy_throughput -- --ignored --nocapture
+```
+
+[Serie local](2026-12-23/verified-copy.csv) con origen y destino en el mismo SSD NVMe NTFS, caché caliente, 32 archivos de 256 KiB y destinos temporales nuevos. Una vuelta de calentamiento y 12 con orden rotatorio. Se mide el lote desde la lectura del manifiesto hasta su retirada, incluidos registros de reanudación, copia, verificación y publicación. Se excluyen la preparación y la limpieza del directorio. El p95 es el máximo de las 12 muestras.
+
+| Trabajadores | Mediana en ms | p95 en ms |
+|---:|---:|---:|
+| 1 | 198,23 | 232,48 |
+| 2 | 133,78 | 171,39 |
+| 4 | 132,98 | 157,75 |
+| 8 | 166,02 | 177,88 |
+
+Se mantiene el límite de cuatro en SSD. La diferencia de mediana con dos es inferior al 1 %. Quedan por medir archivos grandes, medios rotatorios y SMB.
+
 ## Navegación y listado de IraFiles · 23 de diciembre de 2026
 
 Windows, NTFS local en SSD NVMe, release, datos sintéticos, caché del sistema caliente sin purga. Carga externa sin controlar. IraFiles anterior procede de `edeaca3`. El piloto, el arranque y el servicio usaron versiones intermedias del listado compacto. La navegación se repitió tras integrar la vigilancia y la carga asíncrona de unidades.

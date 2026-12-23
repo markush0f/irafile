@@ -8,7 +8,7 @@ Listados progresivos, orden natural opcional y vigilancia compartida disponibles
 
 Búsqueda guardada por raíz y paginación con comodines disponibles. La lectura mapeada queda en el banco interactivo.
 
-Implementados los límites de concurrencia por medio en la copia verificada. Pendiente medir el caudal en SSD, HDD y SMB.
+Implementados los límites de concurrencia por medio en la copia verificada. Medidos lotes pequeños en SSD. Pendientes archivos grandes, HDD y SMB.
 
 ## 0.1 Arquitectura inicial · documentada
 

@@ -313,6 +313,24 @@ fn copy_batch(
     paths: &[PathBuf],
     progress: &Progress,
 ) -> io::Result<()> {
+    copy_with_limit(
+        record,
+        root,
+        target,
+        paths,
+        progress,
+        irafiles::operations::copy_workers(root, target),
+    )
+}
+
+fn copy_with_limit(
+    record: &Path,
+    root: &Path,
+    target: &Path,
+    paths: &[PathBuf],
+    progress: &Progress,
+    limit: usize,
+) -> io::Result<()> {
     use std::{
         collections::HashMap,
         sync::atomic::{AtomicBool, AtomicUsize},
@@ -323,9 +341,7 @@ fn copy_batch(
     let separate = manifest["version"] == 2 && !record.with_extension("resume").try_exists()?;
     let parallel = separate && paths.len() > 1 && ids.len() == original.len();
     let workers = if parallel {
-        paths
-            .len()
-            .min(irafiles::operations::copy_workers(root, target))
+        paths.len().min(limit.max(1))
     } else {
         1
     };
@@ -429,6 +445,50 @@ fn copy_batch(
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "release throughput benchmark on synthetic data"]
+    fn verified_copy_throughput() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("input");
+        fs::create_dir(&root)?;
+        let paths: Vec<_> = (0..32).map(|i| root.join(i.to_string())).collect();
+        for (i, path) in paths.iter().enumerate() {
+            fs::write(path, vec![i as u8; 256 * 1024])?;
+        }
+        let limits = [1, 2, 4, 8];
+        let mut results = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        eprintln!(
+            "detected limit {}",
+            irafiles::operations::copy_workers(&root, temp.path())
+        );
+        println!("round,workers,elapsed_us");
+        for round in 0..=12 {
+            for offset in 0..limits.len() {
+                let i = (round + offset) % limits.len();
+                let target = tempfile::tempdir_in(temp.path())?;
+                let record = journal(temp.path(), &root, &paths, target.path())?;
+                let progress = Progress::default();
+                let start = std::time::Instant::now();
+                copy_with_limit(&record, &root, target.path(), &paths, &progress, limits[i])?;
+                let elapsed = start.elapsed().as_micros();
+                assert_eq!(fs::read_dir(target.path())?.count(), paths.len());
+                if round > 0 {
+                    results[i].push(elapsed);
+                    println!("{round},{},{elapsed}", limits[i]);
+                }
+            }
+        }
+        for (limit, mut times) in limits.into_iter().zip(results) {
+            times.sort_unstable();
+            eprintln!(
+                "{limit} workers median {} us p95 {} us",
+                times[6].midpoint(times[5]),
+                times[11]
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn independent_verified_copies_and_retry() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let root = temp.path().join("from");
@@ -478,6 +538,62 @@ mod tests {
         assert_eq!(fs::read(target.join("one"))?, b"keep");
         fs::write(target.join("two"), b"done")?;
         assert!(pending(dir.path(), &root, &target)?.0.is_empty());
+        assert_eq!(fs::read_dir(dir.path())?.count(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn retry_uses_original_slot_after_skipping_occupied_destination() -> io::Result<()> {
+        const KEY: &str = "IRAFILES_SLOT_FIXTURE";
+        if let Some(dir) = std::env::var_os(KEY) {
+            let dir = PathBuf::from(dir);
+            let root = dir.join("source");
+            let target = dir.join("target");
+            let paths = ["first", "second", "third"].map(|name| root.join(name));
+            let record = journal(&dir, &root, &paths, &target)?;
+            copy_resumable(
+                &paths[1],
+                &target.join("second"),
+                None,
+                |r| checkpoint(&slot(&record, 1), &paths[1], r),
+                |phase, done, _| {
+                    if phase == CopyPhase::Copy && done == 262144 {
+                        std::process::exit(42);
+                    }
+                    false
+                },
+            )?;
+            panic!("Child did not stop");
+        }
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("source");
+        let target = dir.path().join("target");
+        fs::create_dir(&root)?;
+        fs::create_dir(&target)?;
+        fs::write(root.join("first"), b"original")?;
+        fs::write(target.join("first"), b"occupied")?;
+        fs::write(root.join("second"), vec![12; 500000])?;
+        fs::write(root.join("third"), b"new")?;
+        let status = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "transfer::tests::retry_uses_original_slot_after_skipping_occupied_destination",
+            ])
+            .env(KEY, dir.path())
+            .status()?;
+        assert_eq!(status.code(), Some(42));
+        let (paths, record) = pending(dir.path(), &root, &target)?;
+        let record = record.unwrap();
+        assert_eq!(paths.len(), 2);
+        let partial = restore(&slot(&record, 1), &root.join("second"))?
+            .unwrap()
+            .path;
+        assert_eq!(fs::metadata(&partial)?.len(), 262144);
+        copy_with_limit(&record, &root, &target, &paths, &Progress::default(), 2)?;
+        assert!(!partial.exists());
+        assert_eq!(fs::read(target.join("first"))?, b"occupied");
+        assert_eq!(fs::read(target.join("second"))?, vec![12; 500000]);
+        assert_eq!(fs::read(target.join("third"))?, b"new");
         assert_eq!(fs::read_dir(dir.path())?.count(), 2);
         Ok(())
     }

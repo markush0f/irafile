@@ -8,7 +8,7 @@ Listados compactos progresivos, precarga local y vigilancia compartida integrado
 
 Índices por raíz y paginación con comodines. Motor y caché pasaron 11 pruebas, una omitida. Se mantiene la carga secuencial porque mapear el archivo no redujo la mediana en 10.000 entradas.
 
-Copias verificadas con concurrencia limitada y reanudación por archivo. Pasaron cinco pruebas de transferencia, incluida la recuperación con destinos ocupados. Falta medir caudal por tipo de unidad.
+Copias verificadas con reanudación por archivo. En el SSD local, 32 archivos de 256 KiB tardaron 198,23 ms en serie y 132,98 ms con cuatro trabajadores de mediana. Pasó la recuperación tras detener un proceso y omitir un destino ocupado. Pendientes archivos grandes, HDD y SMB.
 
 El ensayo NT conserva 4 y 32 KiB en producción. Con 100.000 entradas,
 los bloques mayores y la conversión concurrente con 64 KiB aumentaron la
@@ -16,7 +16,8 @@ mediana frente al lector actual. Pasaron formato, Clippy, las cuatro pruebas
 de lotes y el banco de lotes rápido y completo. Falta validar en SMB.
 
 Pasaron formato y Clippy con avisos como errores en ambos proyectos,
-74 pruebas del motor y 28 de interfaz. Quedaron 8 y 3 omitidas respectivamente.
+74 pruebas del motor y 29 de interfaz. Quedaron 8 y 4 omitidas respectivamente.
+El banco de copia verificada se ejecutó por separado en release.
 Se ejecutaron los bancos de motor, memoria, lotes e interacción y el ejemplo
 release sobre src. En el ensayo rápido, el p95 de primera entrada para 100
 elementos superó al de la biblioteca estándar (47,1 frente a 35,5 µs).
