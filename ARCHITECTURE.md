@@ -1,5 +1,9 @@
 # Arquitectura de IraFiles
 
+`Engine::open_progressive` usa un solo recorrido. Intenta entregar una vista ordenada al alcanzar 128 filas u 8 ms tras leer una entrada. Las siguientes requieren duplicar el tamaño y esperar 32 ms, hasta 65.536 filas. Solo se encola una vista provisional. El resultado final tiene prioridad. Error parcial, cancelación y carpeta vacía son estados distintos. Solo se cachean resultados completos. Las lecturas de la misma ruta se serializan y comprueban la caché al adquirir el turno.
+
+En Windows se comparte una vigilancia por ruta con un puerto de finalización para disco local y otro para red. Cada suscriptor acumula hasta 512 nombres. Se consulta el estado de esos hijos y se reconstruye el listado en memoria. Renombrados, desbordamientos, datos ambiguos o errores requieren releer la carpeta. Si el proveedor deja de responder con éxito, se vuelve al mecanismo anterior.
+
 Las instantáneas de búsqueda se separan por raíz. El nombre derivado no prueba identidad. La cabecera debe coincidir con la ruta nativa. El lector de bytes y el de disco aplican las mismas comprobaciones. Los comodines omiten las coincidencias anteriores antes de materializar la página.
 
 Las copias verificadas usan el menor límite entre origen y destino. Se admite un archivo en medios desconocidos o rotatorios, dos en red y cuatro sin penalización de búsqueda. El manifiesto v2 identifica cada registro de reanudación por su posición original, incluso al omitir destinos ocupados. Los lotes antiguos siguen en serie.
@@ -39,7 +43,7 @@ reutilizando esos metadatos. El filtro local usa subcadenas con plegado ASCII.
 Las vistas de lista, detalles y cuadrícula (con columnas adaptables al ancho)
 virtualizan filas, incluida la agrupación `Group by`. La barra de comandos
 clásica, los temas (`Black`, `Dark`, `Light`) y las múltiples ventanas
-comparten un mismo `Arc<Engine>`. Watch invalida la caché y el refresco vuelve
+comparten un mismo `Arc<Engine>`. Cada aviso invalida la carpeta y el refresco vuelve
 a localizar selecciones por ruta nativa. F5 permite la recarga manual y `tick()`
 detecta altas/bajas de unidades vía `GetLogicalDrives()`.
 Grafito (Graphite) usa la clave de sesión `dark` y es el valor por defecto

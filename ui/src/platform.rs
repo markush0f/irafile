@@ -91,6 +91,15 @@ pub fn drives() -> Vec<Place> {
                 DRIVE_CDROM => ("\u{e958}", "Optical Drive"),
                 _ => ("\u{eda2}", "Local Disk"),
             };
+            if kind == DRIVE_REMOTE {
+                return Place {
+                    title: format!("{fallback} ({letter}:)"),
+                    glyph,
+                    path: root.into(),
+                    free: None,
+                    total: None,
+                };
+            }
             let mut label_buf = [0u16; 261];
             // SAFETY: Fixed-size UTF-16 output buffer with its exact length.
             let label = unsafe {

@@ -1335,6 +1335,36 @@ impl Explorer {
         };
         let mut cell = row()
             .id(("entry", i))
+            .when(
+                entry.kind == Kind::Directory
+                    && entry.attributes != 0
+                    && entry.attributes & 0x441400 == 0,
+                |cell| {
+                    let path = entry.path.clone();
+                    cell.on_hover(cx.listener(move |this, inside: &bool, _, cx| {
+                        if !inside {
+                            if this.prefetch.as_ref().is_some_and(|(p, _)| p == &path) {
+                                this.prefetch = None;
+                                this.speculative = None;
+                            }
+                            return;
+                        }
+                        this.speculative = None;
+                        let root = path.clone();
+                        let task = cx.spawn(async move |weak, cx| {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(150))
+                                .await;
+                            let _ = weak.update(cx, |this, _| {
+                                if !this.tab().busy() && this.engine.cached(&root).is_none() {
+                                    this.speculative = this.engine.prefetch(root).ok();
+                                }
+                            });
+                        });
+                        this.prefetch = Some((path.clone(), task));
+                    }))
+                },
+            )
             .flex_1()
             .min_w_0()
             .h(px(if grid {
@@ -1728,7 +1758,7 @@ impl Explorer {
                                     if let Some(entry) = t.entry(*i) {
                                         row()
                                             .w_full()
-                                            .child(this.cell(pane, *i, entry, details, cx))
+                                            .child(this.cell(pane, *i, &entry, details, cx))
                                     } else {
                                         row().w_full()
                                     }
@@ -1765,7 +1795,7 @@ impl Explorer {
                                         group = group.child(div().flex_1());
                                         continue;
                                     };
-                                    let cell = this.cell(pane, i, entry, details, cx);
+                                    let cell = this.cell(pane, i, &entry, details, cx);
                                     group = group.child(cell);
                                 }
                                 group
@@ -1784,13 +1814,13 @@ impl Explorer {
         let selected_bytes: u64 = t
             .marked
             .iter()
-            .filter_map(|&i| t.entry(i).and_then(|e| e.bytes))
+            .filter_map(|&i| t.record(i).and_then(|e| e.bytes()))
             .sum();
         let selected_files = t
             .marked
             .iter()
-            .filter_map(|&i| t.entry(i))
-            .filter(|e| e.kind == Kind::File)
+            .filter_map(|&i| t.record(i))
+            .filter(|e| e.kind() == Kind::File)
             .count();
         let status = self
             .message
@@ -1831,7 +1861,7 @@ impl Explorer {
                         format!(
                             "{}   ·   {}   ·   {}",
                             entry.path.display(),
-                            file_type(entry),
+                            file_type(&entry),
                             bytes(entry.bytes)
                         )
                     },
@@ -1990,6 +2020,13 @@ impl Render for Explorer {
         if tree_done {
             self.notify_rail(cx);
         }
+        for tab in &mut self.tabs {
+            tab.listen(&self.engine, &self.wake);
+            tab.wait_for_listing(&self.listing_ready);
+            if !cx.has_active_drag() && self.marquee.is_none() {
+                tab.apply_changes(&self.engine, &mut self.thumbnails);
+            }
+        }
         self.tabs[self.active].poll(&self.engine);
         if let Some(i) = self.side {
             self.tabs[i].poll(&self.engine);
@@ -2008,8 +2045,8 @@ impl Render for Explorer {
             || completing
             || previewing
             || tree_loading
-            || self.tab().busy()
-            || self.side.is_some_and(|i| self.tabs[i].busy())
+            || self.tab().needs_frame()
+            || self.side.is_some_and(|i| self.tabs[i].needs_frame())
             || self.opening.is_some();
         if self.motion && waiting {
             self.busy_since.get_or_insert_with(std::time::Instant::now);
@@ -2364,7 +2401,7 @@ impl Explorer {
                 };
                 format!(
                     "{} · {} · Modified {}{}",
-                    file_type(e),
+                    file_type(&e),
                     bytes(e.bytes),
                     browser::format_time(e.modified),
                     attr

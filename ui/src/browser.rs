@@ -1,5 +1,5 @@
 use gpui::UniformListScrollHandle;
-use irafiles::Watch;
+use irafiles::{Listing, Progressive, Watch};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -93,12 +93,16 @@ pub struct Tab {
     pub marked: BTreeSet<usize>,
     anchor: Option<usize>,
     watch: Option<Watch>,
+    subscribing: Option<Task<irafiles::Subscription>>,
+    events: Option<irafiles::Subscription>,
+    fallback: bool,
+    updating: Option<Task<Arc<Folder>>>,
     arming: Option<Task<Watch>>,
     pub reveal: Vec<PathBuf>,
     pub center_reveal: bool,
     restore: Option<UniformListScrollHandle>,
     folder: Option<Arc<Folder>>,
-    pending: Option<Task<Arc<Folder>>>,
+    pending: Option<Progressive>,
     rows: Option<Vec<usize>>,
     filtering: Option<(Filter, Task<Vec<usize>>)>,
 }
@@ -119,6 +123,10 @@ impl Tab {
             marked: BTreeSet::new(),
             anchor: None,
             watch: None,
+            subscribing: None,
+            events: None,
+            fallback: false,
+            updating: None,
             arming: None,
             reveal: vec![],
             center_reveal: false,
@@ -164,6 +172,9 @@ impl Tab {
         self.reveal.clear();
         self.center_reveal = false;
         self.watch = None;
+        self.subscribing = None;
+        self.events = None;
+        self.fallback = false;
         self.arming = engine.watch(self.root.clone(), Location::Local, false).ok();
         self.query.clear();
         self.reload(engine);
@@ -184,13 +195,14 @@ impl Tab {
 
     fn reload(&mut self, engine: &Engine) {
         self.pending = None;
+        self.updating = None;
         self.folder = None;
         self.error = None;
         self.rows = None;
         self.clear_selection();
         self.filtering = None;
         self.scroll = UniformListScrollHandle::new();
-        match engine.open(self.root.clone(), Location::Local) {
+        match engine.open_progressive(self.root.clone(), Location::Local) {
             Ok(task) => self.pending = Some(task),
             Err(error) => self.error = Some(error.to_string()),
         }
@@ -207,6 +219,10 @@ impl Tab {
 
     pub fn refilter(&mut self, engine: &Engine) {
         self.clear_selection();
+        if self.pending.is_some() {
+            self.folder = None;
+            return;
+        }
         self.scroll = UniformListScrollHandle::new();
         let Some(folder) = self.folder.clone() else {
             return;
@@ -235,6 +251,89 @@ impl Tab {
             Err(e) => self.error = Some(e.to_string()),
         }
     }
+    pub fn wait_for_listing(&self, ready: &async_channel::Sender<()>) {
+        if let Some(stream) = &self.pending {
+            let signal = ready.clone();
+            stream.on_ready(move || {
+                let _ = signal.try_send(());
+            });
+        }
+    }
+    pub fn needs_frame(&self) -> bool {
+        self.updating.is_some() || self.filtering.is_some()
+    }
+    pub fn listen(&mut self, engine: &Engine, wake: &async_channel::Sender<()>) {
+        if self.fallback || self.events.is_some() {
+            return;
+        }
+        if self.subscribing.is_none() {
+            let tx = wake.clone();
+            match engine.subscribe(self.root.clone(), Location::Local, move || {
+                let _ = tx.try_send(());
+            }) {
+                Ok(task) => self.subscribing = Some(task),
+                Err(_) => {
+                    self.fallback = true;
+                    return;
+                }
+            }
+        }
+        match self.subscribing.as_ref().unwrap().poll() {
+            Ok(None) => return,
+            Ok(Some(subscription)) => {
+                self.events = Some(subscription);
+                // Keep the original signal until we check the handoff gap.
+                if self.changed(engine) || self.watch.is_none() {
+                    engine.invalidate_folder(&self.root);
+                    self.refresh(engine);
+                }
+                self.watch = None;
+                self.arming = None;
+            }
+            Err(_) => self.fallback = true,
+        }
+        self.subscribing = None;
+    }
+
+    pub fn apply_changes(
+        &mut self,
+        engine: &Engine,
+        thumbs: &mut crate::preview::Thumbnails,
+    ) -> bool {
+        if self.busy() {
+            return false;
+        }
+        let Some(events) = &self.events else {
+            return false;
+        };
+        let changes = events.drain();
+        if changes.stopped {
+            self.events = None;
+            self.fallback = true;
+            self.arming = engine.watch(self.root.clone(), Location::Local, false).ok();
+        }
+        if !changes.rescan && !changes.stopped && changes.names.is_empty() {
+            return false;
+        }
+        if !changes.rescan
+            && !changes.stopped
+            && self.error.is_none()
+            && let Some(view) = self.folder.clone()
+        {
+            for name in &changes.names {
+                thumbs.remove(&self.root.join(name));
+            }
+            if let Ok(task) = engine.reconcile_folder(view, changes) {
+                self.updating = Some(task);
+                return true;
+            }
+        }
+        engine.invalidate_folder(&self.root);
+        self.refresh(engine);
+        thumbs.retain(|p, _| p.parent() != Some(&self.root));
+        true
+    }
+
     pub fn changed(&mut self, engine: &Engine) -> bool {
         if let Some(task) = &self.arming {
             match task.poll() {
@@ -291,7 +390,7 @@ impl Tab {
     pub fn paths(&self) -> Vec<PathBuf> {
         self.marked
             .iter()
-            .filter_map(|&i| self.entry(i).map(|e| e.path.clone()))
+            .filter_map(|&i| self.entry(i).map(|e| e.path))
             .collect()
     }
     pub fn columns(&self) -> usize {
@@ -320,7 +419,7 @@ impl Tab {
             let Some(entry) = self.entry(i) else {
                 continue;
             };
-            let key = group_key(entry, self.view.group_by, now);
+            let key = group_key(&entry, self.view.group_by, now);
             if let Some((_, list)) = buckets.iter_mut().find(|(k, _)| k == &key) {
                 list.push(i);
             } else {
@@ -339,10 +438,49 @@ impl Tab {
     }
 
     pub fn poll(&mut self, engine: &Engine) {
-        if let Some(job) = &self.pending {
-            match job.poll() {
+        if let Some(task) = &self.updating {
+            match task.poll() {
                 Ok(None) => return,
                 Ok(Some(folder)) => {
+                    self.updating = None;
+                    self.restore = Some(self.scroll.clone());
+                    self.reveal = self.paths();
+                    self.folder = Some(folder);
+                    self.filtering = None;
+                    self.rows = None;
+                    self.refilter(engine);
+                }
+                Err(_) => {
+                    self.updating = None;
+                    self.refresh(engine);
+                    return;
+                }
+            }
+        }
+        if let Some(job) = &mut self.pending {
+            match job.poll() {
+                Ok(None) => return,
+                Ok(Some(Listing::Initial(view) | Listing::Progress(view))) => {
+                    if self.query.is_empty()
+                        && self.view.hidden
+                        && self.view.sort == Sort::Name
+                        && !self.view.descending
+                    {
+                        self.folder = Some(view);
+                    }
+                    return;
+                }
+                Ok(Some(Listing::PartialError(view, error))) => {
+                    self.pending = None;
+                    self.folder = Some(view);
+                    self.error = Some(format!("Incomplete listing: {error}"));
+                    self.refilter(engine);
+                }
+                Ok(Some(Listing::Cancelled)) => {
+                    self.pending = None;
+                    self.folder = None;
+                }
+                Ok(Some(Listing::Complete(folder))) => {
                     self.pending = None;
                     self.folder = Some(folder);
                     self.refilter(engine);
@@ -370,9 +508,13 @@ impl Tab {
                 self.scroll = scroll;
             }
             if !self.reveal.is_empty() {
-                let paths: BTreeSet<_> = std::mem::take(&mut self.reveal).into_iter().collect();
+                let paths: BTreeSet<_> = std::mem::take(&mut self.reveal)
+                    .into_iter()
+                    .filter(|p| p.parent() == Some(&self.root))
+                    .filter_map(|p| p.file_name().map(ToOwned::to_owned))
+                    .collect();
                 for i in 0..self.len() {
-                    if self.entry(i).is_some_and(|e| paths.contains(&e.path)) {
+                    if self.record(i).is_some_and(|e| paths.contains(e.name)) {
                         self.select(i, true, false);
                     }
                 }
@@ -386,20 +528,22 @@ impl Tab {
         }
     }
     pub fn busy(&self) -> bool {
-        self.pending.is_some() || self.filtering.is_some()
+        self.pending.is_some() || self.needs_frame()
     }
     pub fn len(&self) -> usize {
-        self.rows.as_ref().map_or_else(
-            || self.folder.as_ref().map_or(0, |f| f.entries().len()),
-            Vec::len,
-        )
+        self.rows
+            .as_ref()
+            .map_or_else(|| self.folder.as_ref().map_or(0, |f| f.len()), Vec::len)
     }
-    pub fn entry(&self, index: usize) -> Option<&Entry> {
+    pub fn entry(&self, index: usize) -> Option<Entry> {
+        Some(self.record(index)?.to_entry())
+    }
+    pub fn record(&self, index: usize) -> Option<irafiles::EntryRef<'_>> {
         let id = match &self.rows {
             Some(ids) => *ids.get(index)?,
             None => index,
         };
-        self.folder.as_ref()?.entries().get(id)
+        self.folder.as_ref()?.entry(id)
     }
 }
 

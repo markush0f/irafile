@@ -181,6 +181,7 @@ impl Explorer {
             ("Toggle preview pane   Space", Preview),
             ("Toggle selection details", ToggleDetails),
             ("Sort by name", Order(Sort::Name)),
+            ("Sort by natural name", Order(Sort::Natural)),
             ("Sort by size", Order(Sort::Size)),
             ("Sort by modified date", Order(Sort::Modified)),
             ("Sort by created date", Order(Sort::Created)),
@@ -612,7 +613,7 @@ impl Explorer {
         let mask = platform::drive_mask();
         if mask != self.drive_mask {
             self.drive_mask = mask;
-            self.drives = platform::drives();
+            self.load_places(cx);
             self.notify_navigation(cx);
             cx.notify();
         }
@@ -698,6 +699,10 @@ impl Explorer {
             self.engine.invalidate();
         }
         for tab in &mut self.tabs {
+            tab.listen(&self.engine, &self.wake);
+            if tab.apply_changes(&self.engine, &mut self.thumbnails) {
+                cx.notify();
+            }
             if refresh || (!tab.busy() && tab.changed(&self.engine)) {
                 tab.refresh(&self.engine);
                 self.thumbnails.clear();

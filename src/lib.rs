@@ -1,4 +1,10 @@
+#[cfg(windows)]
+mod changes;
+#[cfg(windows)]
+pub use changes::{Changes, Subscription};
 mod engine;
+mod folder;
+pub use folder::{EntryRef, Folder, Listing, Progressive};
 #[cfg(windows)]
 pub mod ntfs;
 #[cfg(windows)]
@@ -6,7 +12,7 @@ mod watch;
 #[cfg(windows)]
 pub use watch::{TrackedIndex, Watch};
 mod index;
-pub use engine::{Action, Engine, Folder, FolderOrder, Location, Task, actions};
+pub use engine::{Action, Engine, FolderOrder, Location, Task, actions};
 #[cfg(windows)]
 pub mod insights;
 #[cfg(windows)]

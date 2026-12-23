@@ -117,6 +117,10 @@ struct Explorer {
     preview: preview::Pane,
     report: Option<preview::Preview>,
     thumbnails: preview::Thumbnails,
+    wake: async_channel::Sender<()>,
+    listing_ready: async_channel::Sender<()>,
+    prefetch: Option<(PathBuf, gpui::Task<()>)>,
+    speculative: Option<irafiles::Task<std::sync::Arc<irafiles::Folder>>>,
     engine: std::sync::Arc<Engine>,
     focus: FocusHandle,
     tabs: Vec<Tab>,
@@ -135,6 +139,7 @@ struct Explorer {
     pins: Vec<Place>,
     drives: Vec<Place>,
     drive_mask: u32,
+    loading_places: Option<gpui::Task<()>>,
     edit: Edit,
     address: input::TextInput,
     filter_input: input::TextInput,
@@ -214,25 +219,25 @@ enum Action {
     DropFiles(Vec<PathBuf>, PathBuf, bool, bool),
 }
 
-fn open_window(root: PathBuf, engine: std::sync::Arc<Engine>, restore: bool, cx: &mut App) {
+fn open_window(initial: Tab, engine: std::sync::Arc<Engine>, restore: bool, cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1080.), px(694.)), cx);
     let _ = cx.open_window(
         WindowOptions {
             titlebar: Some(TitlebarOptions {
-                title: Some(browser::label(&root).into()),
+                title: Some(browser::label(&initial.root).into()),
                 ..Default::default()
             }),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(780.), px(480.))),
             ..Default::default()
         },
-        move |window, cx| cx.new(|cx| Explorer::new(root, engine, restore, window, cx)),
+        move |window, cx| cx.new(|cx| Explorer::new(initial, engine, restore, window, cx)),
     );
 }
 
 impl Explorer {
     fn new(
-        root: PathBuf,
+        initial: Tab,
         engine: std::sync::Arc<Engine>,
         restore_session: bool,
         window: &mut Window,
@@ -240,10 +245,36 @@ impl Explorer {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window);
-        let (pins, drives) = platform::places();
-        let tabs = vec![Tab::new(root.clone(), &engine)];
+
+        let root = initial.root.clone();
+        let tabs = vec![initial];
         let owner = cx.weak_entity();
+        let (listing_ready, receiver) = async_channel::bounded(1);
+        cx.spawn(async move |weak, cx| {
+            while receiver.recv().await.is_ok() {
+                if weak.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let (wake, signals) = async_channel::bounded(1);
+        cx.spawn(async move |weak, cx| {
+            while signals.recv().await.is_ok() {
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+                if weak.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         let mut this = Self {
+            wake,
+            listing_ready,
+            prefetch: None,
+            speculative: None,
             rail: cx.new(|_| view::Navigation::Rail(owner.clone())),
             header: cx.new(|_| view::Navigation::Header(owner)),
             search: Default::default(),
@@ -284,8 +315,9 @@ impl Explorer {
             show_details: false,
             show_command_bar: false,
             theme: Theme::default(),
-            pins,
-            drives,
+            pins: Vec::new(),
+            drives: Vec::new(),
+            loading_places: None,
             drive_mask: platform::drive_mask(),
             edit: Edit::None,
             address: input::TextInput::default(),
@@ -295,6 +327,7 @@ impl Explorer {
             opening: None,
             message: None,
         };
+        this.load_places(cx);
         if restore_session {
             this.restore();
         }
@@ -322,6 +355,19 @@ impl Explorer {
         })
         .detach();
         this
+    }
+
+    fn load_places(&mut self, cx: &mut Context<Self>) {
+        let places = cx.background_executor().spawn(async { platform::places() });
+        self.loading_places = Some(cx.spawn(async move |weak, cx| {
+            let (pins, drives) = places.await;
+            let _ = weak.update(cx, |this, cx| {
+                this.pins = pins;
+                this.drives = drives;
+                this.notify_rail(cx);
+                cx.notify();
+            });
+        }));
     }
 
     fn tab(&self) -> &Tab {
@@ -396,9 +442,9 @@ impl Explorer {
                 self.engine.invalidate();
                 self.thumbnails.clear();
                 self.drive_mask = platform::drive_mask();
-                self.drives = platform::drives();
                 self.sidebar.refresh(&self.engine);
                 tab.refresh(&self.engine);
+                self.load_places(cx);
             }
             Action::NewTab => {
                 let created = Tab::new(tab.root.clone(), &self.engine);
@@ -440,8 +486,8 @@ impl Explorer {
                 let path = tab
                     .selected
                     .and_then(|i| tab.entry(i))
-                    .map(|e| &e.path)
-                    .unwrap_or(&tab.root);
+                    .map(|e| e.path)
+                    .unwrap_or_else(|| tab.root.clone());
                 cx.write_to_clipboard(ClipboardItem::new_string(
                     path.to_string_lossy().into_owned(),
                 ));
@@ -563,7 +609,7 @@ impl Explorer {
             Action::Preview => self.preview.visible = !self.preview.visible,
             Action::ThisPc => {
                 self.drive_mask = platform::drive_mask();
-                self.drives = platform::drives();
+                self.load_places(cx);
                 self.edit = Edit::ThisPc;
             }
             Action::RecycleBin => {
@@ -583,7 +629,7 @@ impl Explorer {
                 }
             }
             Action::NewWindow(path) => {
-                open_window(path, self.engine.clone(), false, cx);
+                open_window(Tab::new(path, &self.engine), self.engine.clone(), false, cx);
             }
             Action::ToggleCommandBar => {
                 self.show_command_bar = !self.show_command_bar;
@@ -712,6 +758,8 @@ impl Explorer {
             }
         }
         if self.title_root != self.tab().root {
+            self.prefetch = None;
+            self.speculative = None;
             self.title_root = self.tab().root.clone();
             self.sidebar.record_recent(&self.title_root);
             window.set_window_title(&browser::label(&self.tab().root));
@@ -740,10 +788,9 @@ impl Explorer {
                 Ok(Some(folder)) => {
                     let prefix = self.address.as_str().to_ascii_lowercase();
                     if let Some(path) = folder
-                        .entries()
                         .iter()
-                        .filter(|e| e.kind == Kind::Directory)
-                        .filter_map(|e| e.path.to_str())
+                        .take_while(|e| e.kind() == Kind::Directory)
+                        .filter_map(|e| e.to_entry().path.into_os_string().into_string().ok())
                         .find(|s| s.to_ascii_lowercase().starts_with(&prefix))
                     {
                         self.address.set(format!("{path}\\"), false);
@@ -999,6 +1046,7 @@ fn main() {
     let engine = std::sync::Arc::new(
         Engine::new(64 << 20, Duration::from_secs(8)).expect("Failed to initialize engine"),
     );
+    let initial = Tab::new(root, &engine);
     Application::new().run(move |cx: &mut App| {
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
@@ -1006,7 +1054,7 @@ fn main() {
             }
         })
         .detach();
-        open_window(root, engine, true, cx);
+        open_window(initial, engine, true, cx);
         cx.activate(true);
     });
 }

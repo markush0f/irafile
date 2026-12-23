@@ -159,15 +159,15 @@ impl Sidebar {
                     completed = true;
                     let mut dirs = Vec::new();
                     let mut overflow = 0usize;
-                    for entry in folder.entries() {
-                        if entry.kind != Kind::Directory {
-                            continue;
+                    for entry in folder.iter() {
+                        if entry.kind() != Kind::Directory {
+                            break;
                         }
                         if !show_hidden && entry.is_hidden() {
                             continue;
                         }
                         if dirs.len() < MAX_CHILDREN {
-                            dirs.push(entry.path.clone());
+                            dirs.push(entry.to_entry().path);
                         } else {
                             overflow += 1;
                         }

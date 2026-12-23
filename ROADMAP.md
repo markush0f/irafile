@@ -4,6 +4,8 @@ El objetivo inmediato es medir y mejorar el recorrido de directorios en
 Windows sin perder precisión ni exigir permisos de administrador. El alcance
 y los contratos están en [ARCHITECTURE.md](ARCHITECTURE.md).
 
+Listados progresivos, orden natural opcional y vigilancia compartida disponibles. Falta validar la latencia con un millón de entradas y sobre SMB.
+
 Búsqueda guardada por raíz y paginación con comodines disponibles. La lectura mapeada queda en el banco interactivo.
 
 Implementados los límites de concurrencia por medio en la copia verificada. Pendiente medir el caudal en SSD, HDD y SMB.

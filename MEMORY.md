@@ -1,5 +1,7 @@
 # Fase 0.2 · Memoria del escáner
 
+En el explorador, `Folder` almacena una raíz, un bloque de nombres nativos con posiciones de 32 bits y dos vectores de metadatos. `entry` e `iter` prestan los nombres. `entries` materializa todas las rutas una vez y la caché estima ese coste desde el principio. Las vistas provisionales copian solo el prefijo leído. El banco de asignaciones del escáner sigue midiendo otra capa. Para comparar memoria del proceso completo, ver [medición de ventanas](benchmarks/README.md).
+
 **Decisión para V1.** Guardar una sola raíz por recorrido y entregar nombre
 nativo y tipo por entrada, con tamaño opcional. Para quien necesite el
 listado completo, ordenar los nombres y sustituirlos por sus rutas en el

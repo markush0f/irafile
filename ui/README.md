@@ -254,6 +254,10 @@ En Actions se eligen List, Grid o Details, tamaño de iconos, extensiones,
 ocultos, orden por fecha de modificación o extensión y ancho y posición de
 las columnas Type y Size.
 Grid pide miniaturas a Windows para las filas visibles.
+**Sort by natural name** ordena grupos de cifras por valor. En la vista
+predeterminada pueden aparecer filas provisionales durante la lectura.
+La selección espera al listado definitivo. Al mantener el puntero 150 ms
+sobre una carpeta local apta, IraFiles puede anticipar su lectura.
 
 ### Vista previa derecha
 

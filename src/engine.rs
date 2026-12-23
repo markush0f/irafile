@@ -1,5 +1,5 @@
 //! Bounded background work and shared directory snapshots without UI dependencies.
-use crate::{Backend, Detail, Entry, Index, Kind, scan_until};
+use crate::{Backend, Detail, Entry, Folder, Index, Kind, Listing, Progressive, scan_until};
 use std::{
     collections::VecDeque,
     io,
@@ -83,6 +83,13 @@ impl Lane {
         &self,
         work: impl FnOnce(&AtomicBool) -> io::Result<T> + Send + 'static,
     ) -> io::Result<Task<T>> {
+        self.submit_notified(work, || {})
+    }
+    fn submit_notified<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&AtomicBool) -> io::Result<T> + Send + 'static,
+        notify: impl FnOnce() + Send + 'static,
+    ) -> io::Result<Task<T>> {
         let cancelled = Arc::new(AtomicBool::new(false));
         let flag = cancelled.clone();
         let (output, result) = mpsc::channel();
@@ -101,37 +108,13 @@ impl Lane {
                 };
                 // A late cancellation must never hide a successful publication.
                 let _ = output.send(answer);
+                notify();
             }))
             .map_err(|e| match e {
                 mpsc::TrySendError::Full(_) => io::ErrorKind::WouldBlock,
                 mpsc::TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe,
             })?;
         Ok(Task { cancelled, result })
-    }
-}
-
-/// A shared, immutable sorted listing. Retain one Arc per open tab.
-pub struct Folder {
-    root: PathBuf,
-    entries: Vec<Entry>,
-}
-impl Folder {
-    /// Directory as supplied to the engine.
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-    /// Random access without copying entries or building another vector.
-    pub fn entries(&self) -> &[Entry] {
-        &self.entries
-    }
-    fn bytes(&self) -> usize {
-        self.root.capacity()
-            + self.entries.capacity() * std::mem::size_of::<Entry>()
-            + self
-                .entries
-                .iter()
-                .map(|e| e.path.capacity())
-                .sum::<usize>()
     }
 }
 
@@ -143,6 +126,9 @@ struct Cached {
 
 struct Cache {
     items: VecDeque<Cached>,
+    // Only concurrently active roots occupy a slot. The worker lock is
+    // separate from the cache lock so unrelated roots never wait on I/O.
+    reading: std::collections::HashMap<std::ffi::OsString, std::sync::Weak<Mutex<()>>>,
     bytes: usize,
     budget: usize,
     ttl: Duration,
@@ -152,7 +138,7 @@ impl Cache {
         let i = self
             .items
             .iter()
-            .position(|v| v.folder.root.as_os_str() == path.as_os_str())?;
+            .position(|v| v.folder.root().as_os_str() == path.as_os_str())?;
         let item = self.items.remove(i)?;
         if item.time.elapsed() > self.ttl {
             self.bytes -= item.bytes;
@@ -169,7 +155,7 @@ impl Cache {
         if let Some(i) = self
             .items
             .iter()
-            .position(|v| v.folder.root.as_os_str() == folder.root.as_os_str())
+            .position(|v| v.folder.root().as_os_str() == folder.root().as_os_str())
         {
             self.bytes -= self.items.remove(i).unwrap().bytes;
         }
@@ -199,7 +185,20 @@ pub(crate) fn remote(path: &Path, location: Location) -> bool {
     #[cfg(windows)]
     {
         use std::path::{Component, Prefix};
-        matches!(path.components().next(),Some(Component::Prefix(p)) if matches!(p.kind(),Prefix::UNC(..)|Prefix::VerbatimUNC(..)))
+        match path.components().next() {
+            Some(Component::Prefix(prefix)) => match prefix.kind() {
+                Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+                Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
+                    let drive = [u16::from(letter), 58, 92, 0];
+                    // SAFETY: drive is a terminated local drive designator.
+                    unsafe {
+                        windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(drive.as_ptr()) == 4
+                    }
+                }
+                _ => false,
+            },
+            _ => false,
+        }
     }
     #[cfg(not(windows))]
     {
@@ -226,10 +225,41 @@ pub struct Engine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FolderOrder {
     Name,
+    /// Numeric runs compare by magnitude, then native name breaks ties.
+    Natural,
     Size,
     Extension,
     Modified,
     Created,
+}
+
+fn natural(mut left: &[u8], mut right: &[u8]) -> std::cmp::Ordering {
+    fn number(bytes: &[u8]) -> (&[u8], &[u8]) {
+        let end = bytes
+            .iter()
+            .position(|v| !v.is_ascii_digit())
+            .unwrap_or(bytes.len());
+        let (digits, rest) = bytes.split_at(end);
+        let first = digits.iter().position(|&n| n != b'0').unwrap_or(end);
+        (&digits[first..], rest)
+    }
+    while let (Some(a), Some(b)) = (left.first(), right.first()) {
+        let order = if a.is_ascii_digit() && b.is_ascii_digit() {
+            let (x, l) = number(left);
+            let (y, r) = number(right);
+            left = l;
+            right = r;
+            x.len().cmp(&y.len()).then_with(|| x.cmp(y))
+        } else {
+            left = &left[1..];
+            right = &right[1..];
+            a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase())
+        };
+        if !order.is_eq() {
+            return order;
+        }
+    }
+    left.len().cmp(&right.len())
 }
 
 impl Engine {
@@ -256,36 +286,36 @@ impl Engine {
         descending: bool,
         show_hidden: bool,
     ) -> io::Result<Task<Vec<usize>>> {
-        let needs_io = folder.entries().iter().any(|e| {
-            (!show_hidden && e.attributes == 0 && cfg!(windows))
-                || (order == FolderOrder::Modified && e.modified.is_none())
-                || (order == FolderOrder::Created && e.created.is_none())
-        });
-        let lane = if needs_io {
+        let lane = if !show_hidden || matches!(order, FolderOrder::Modified | FolderOrder::Created)
+        {
             self.lane(folder.root(), Location::Local)
         } else {
             &self.searches
         };
         lane.submit(move |cancel| {
-            let entries = folder.entries();
             let mut dates = Vec::new();
             if matches!(order, FolderOrder::Modified | FolderOrder::Created) {
-                dates.resize(entries.len(), None);
+                dates.resize(folder.len(), None);
             }
             let needle = text.as_bytes();
             let mut ids = Vec::new();
-            for (id, entry) in entries.iter().enumerate() {
+            for (id, item) in folder.iter().enumerate() {
+                let entry = item.row;
                 if cancel.load(Ordering::Relaxed) {
                     return Err(io::ErrorKind::Interrupted.into());
                 }
                 if needle.is_empty()
-                    || entry.path.file_name().is_some_and(|s| {
-                        s.as_encoded_bytes()
-                            .windows(needle.len())
-                            .any(|part| part.eq_ignore_ascii_case(needle))
-                    })
+                    || item
+                        .name
+                        .as_encoded_bytes()
+                        .windows(needle.len())
+                        .any(|part| part.eq_ignore_ascii_case(needle))
                 {
-                    let mut hidden = entry.is_hidden();
+                    let mut hidden = if cfg!(windows) {
+                        entry.attributes & 2 != 0
+                    } else {
+                        item.name.as_encoded_bytes().starts_with(b".")
+                    };
                     let mut stamp = match order {
                         FolderOrder::Modified => entry.modified,
                         FolderOrder::Created => entry.created,
@@ -296,7 +326,7 @@ impl Engine {
                         matches!(order, FolderOrder::Modified | FolderOrder::Created)
                             && stamp.is_none();
                     if (missing_hidden || missing_stamp)
-                        && let Ok(meta) = entry.path.symlink_metadata()
+                        && let Ok(meta) = item.to_entry().path.symlink_metadata()
                     {
                         #[cfg(windows)]
                         {
@@ -320,23 +350,28 @@ impl Engine {
             }
             if order != FolderOrder::Name || descending {
                 ids.sort_unstable_by(|&a, &b| {
-                    let left = &entries[a];
-                    let right = &entries[b];
+                    let left = folder.entry(a).unwrap();
+                    let right = folder.entry(b).unwrap();
                     let cmp = match order {
                         FolderOrder::Name => a.cmp(&b),
+                        FolderOrder::Natural => {
+                            natural(left.name.as_encoded_bytes(), right.name.as_encoded_bytes())
+                                .then(a.cmp(&b))
+                        }
                         FolderOrder::Modified | FolderOrder::Created => {
                             dates[a].cmp(&dates[b]).then(a.cmp(&b))
                         }
-                        FolderOrder::Extension => left
-                            .path
+                        FolderOrder::Extension => Path::new(left.name)
                             .extension()
-                            .cmp(&right.path.extension())
+                            .cmp(&Path::new(right.name).extension())
                             .then(a.cmp(&b)),
-                        FolderOrder::Size => left.bytes.cmp(&right.bytes).then(a.cmp(&b)),
+                        FolderOrder::Size => left.bytes().cmp(&right.bytes()).then(a.cmp(&b)),
                     };
-                    left.kind
-                        .cmp(&right.kind)
-                        .then(if descending { cmp.reverse() } else { cmp })
+                    left.kind().cmp(&right.kind()).then(if descending {
+                        cmp.reverse()
+                    } else {
+                        cmp
+                    })
                 });
             }
             if cancel.load(Ordering::Acquire) {
@@ -358,6 +393,7 @@ impl Engine {
             writes: Lane::new("write", 1),
             cache: Arc::new(Mutex::new(Cache {
                 items: VecDeque::new(),
+                reading: Default::default(),
                 bytes: 0,
                 budget: cache_bytes,
                 ttl,
@@ -374,6 +410,19 @@ impl Engine {
             &self.local
         }
     }
+    /// Invalidate a single directory and prevent older scans from republishing.
+    pub fn invalidate_folder(&self, root: &Path) {
+        let mut cache = self.cache.lock().unwrap();
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        if let Some(i) = cache
+            .items
+            .iter()
+            .position(|v| v.folder.root().as_os_str() == root.as_os_str())
+        {
+            cache.bytes -= cache.items.remove(i).unwrap().bytes;
+        }
+    }
+
     /// Evict all listings after changes and prevent queued stale requests from refilling the cache.
     pub fn invalidate(&self) {
         let mut cache = self.cache.lock().unwrap();
@@ -488,12 +537,65 @@ impl Engine {
     }
     /// Open an absolute directory asynchronously. Repeated opens share a snapshot until expiration.
     pub fn open(&self, root: PathBuf, location: Location) -> io::Result<Task<Arc<Folder>>> {
+        self.open_with(root, location, None, |result| match result {
+            Listing::Complete(folder) => Ok(folder),
+            Listing::PartialError(_, error) => Err(error),
+            _ => Err(io::ErrorKind::Interrupted.into()),
+        })
+    }
+
+    /// Speculate only on a fixed local drive, never on a UNC path.
+    #[cfg(windows)]
+    pub fn prefetch(&self, root: PathBuf) -> io::Result<Task<Arc<Folder>>> {
+        use std::path::{Component, Prefix};
+        let Some(Component::Prefix(prefix)) = root.components().next() else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let Prefix::Disk(letter) = prefix.kind() else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        let drive = [u16::from(letter), 58, 92, 0];
+        // SAFETY: drive is a terminated local drive designator.
+        if unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(drive.as_ptr()) } != 3 {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        self.open(root, Location::Local)
+    }
+
+    /// Stream sorted previews and a definitive snapshot from one enumeration.
+    pub fn open_progressive(&self, root: PathBuf, location: Location) -> io::Result<Progressive> {
+        let (send, previews) = mpsc::sync_channel(1);
+        let wake = Arc::new(std::sync::OnceLock::new());
+        let result = self.open_with(
+            root,
+            location,
+            Some(crate::folder::Publisher {
+                send,
+                wake: wake.clone(),
+            }),
+            Ok,
+        )?;
+        Ok(Progressive {
+            previews,
+            result,
+            done: false,
+            wake,
+        })
+    }
+
+    fn open_with<T: Send + 'static>(
+        &self,
+        root: PathBuf,
+        location: Location,
+        previews: Option<crate::folder::Publisher>,
+        finish: impl FnOnce(Listing) -> io::Result<T> + Send + 'static,
+    ) -> io::Result<Task<T>> {
         if !root.is_absolute() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         if let Some(view) = self.cached(&root) {
             let (send, result) = mpsc::channel();
-            let _ = send.send(Ok(view));
+            let _ = send.send(finish(Listing::Complete(view)));
             return Ok(Task {
                 cancelled: Arc::new(AtomicBool::new(false)),
                 result,
@@ -502,23 +604,49 @@ impl Engine {
         let cache = self.cache.clone();
         let generation = self.generation.clone();
         let current = generation.load(Ordering::Acquire);
-        self.lane(&root, location).submit(move |cancel| {
-            if let Some(folder) = cache.lock().unwrap().get(&root) {
-                return Ok(folder);
-            }
-            let entries =
-                crate::list_until(&root, Backend::Auto, || cancel.load(Ordering::Relaxed))?;
-            let folder = Arc::new(Folder { root, entries });
-            let bytes = folder.bytes();
-            let mut store = cache.lock().unwrap();
-            if generation.load(Ordering::Acquire) == current && !cancel.load(Ordering::Acquire) {
-                if let Some(existing) = store.get(folder.root()) {
-                    return Ok(existing);
+        let wake = previews.as_ref().map(|p| p.wake.clone());
+        self.lane(&root, location).submit_notified(
+            move |cancel| {
+                let gate = {
+                    let mut store = cache.lock().unwrap();
+                    store.reading.retain(|_, entry| entry.strong_count() > 0);
+                    let weak = store
+                        .reading
+                        .entry(root.as_os_str().to_owned())
+                        .or_default();
+                    weak.upgrade().unwrap_or_else(|| {
+                        let gate = Arc::new(Mutex::new(()));
+                        *weak = Arc::downgrade(&gate);
+                        gate
+                    })
+                };
+                let _reading = gate.lock().unwrap_or_else(|e| e.into_inner());
+                if cancel.load(Ordering::Acquire) {
+                    return Err(io::ErrorKind::Interrupted.into());
                 }
-                store.put(folder.clone(), bytes);
-            }
-            Ok(folder)
-        })
+                if let Some(folder) = cache.lock().unwrap().get(&root) {
+                    return finish(Listing::Complete(folder));
+                }
+                let listing = crate::folder::read(&root, cancel, previews.as_ref())?;
+                if let Listing::Complete(folder) = &listing {
+                    let mut store = cache.lock().unwrap();
+                    if generation.load(Ordering::Acquire) == current
+                        && !cancel.load(Ordering::Acquire)
+                    {
+                        if let Some(existing) = store.get(folder.root()) {
+                            return finish(Listing::Complete(existing));
+                        }
+                        store.put(folder.clone(), folder.bytes());
+                    }
+                }
+                finish(listing)
+            },
+            move || {
+                if let Some(callback) = wake.as_ref().and_then(|w| w.get()) {
+                    callback()
+                }
+            },
+        )
     }
     /// Return at most limit unsorted entries without scanning the rest of a large folder.
     pub fn first(

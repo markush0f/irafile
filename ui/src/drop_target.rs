@@ -217,7 +217,15 @@ mod tests {
             let engine = Arc::new(Engine::new(64 << 20, Duration::from_secs(8)).unwrap());
             let handle = cx
                 .open_window(WindowOptions::default(), |w, cx| {
-                    cx.new(|cx| Explorer::new(root, engine, false, w, cx))
+                    cx.new(|cx| {
+                        Explorer::new(
+                            crate::browser::Tab::new(root, &engine),
+                            engine,
+                            false,
+                            w,
+                            cx,
+                        )
+                    })
                 })
                 .unwrap();
             cx.spawn(async move |cx| {

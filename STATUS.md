@@ -2,6 +2,8 @@
 
 ## Rendimiento del explorador
 
+Listados compactos progresivos, precarga local y vigilancia compartida integrados. Se conservan las rutas nativas y se limita la selección durante la carga para impedir acciones por posición sobre resultados provisionales.
+
 Índices por raíz y paginación con comodines. Motor y caché pasaron 11 pruebas, una omitida. Se mantiene la carga secuencial porque mapear el archivo no redujo la mediana en 10.000 entradas.
 
 Copias verificadas con concurrencia limitada y reanudación por archivo. Pasaron cinco pruebas de transferencia, incluida la recuperación con destinos ocupados. Falta medir caudal por tipo de unidad.
@@ -9,8 +11,14 @@ Copias verificadas con concurrencia limitada y reanudación por archivo. Pasaron
 El ensayo NT conserva 4 y 32 KiB en producción. Con 100.000 entradas,
 los bloques mayores y la conversión concurrente con 64 KiB aumentaron la
 mediana frente al lector actual. Pasaron formato, Clippy, las cuatro pruebas
-de lotes y el banco de lotes rápido y completo. Falta validar en SMB y
-comparar la entrega de las vistas compactas en la ventana.
+de lotes y el banco de lotes rápido y completo. Falta validar en SMB.
+
+Pasaron formato y Clippy con avisos como errores en ambos proyectos,
+74 pruebas del motor y 28 de interfaz. Quedaron 8 y 3 omitidas respectivamente.
+Se ejecutaron los bancos de motor, memoria, lotes e interacción y el ejemplo
+release sobre src. En el ensayo rápido, el p95 de primera entrada para 100
+elementos superó al de la biblioteca estándar (47,1 frente a 35,5 µs).
+La lectura NT también reserva más memoria para sus bloques en carpetas pequeñas.
 
 Motor de Windows y aplicación GPUI independiente. Consultar Git para la revisión y cambios
 locales. Contratos en [arquitectura](ARCHITECTURE.md) y series reproducibles

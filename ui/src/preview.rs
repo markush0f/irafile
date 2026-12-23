@@ -199,8 +199,8 @@ impl Explorer {
             .selected
             .and_then(|i| tab.entry(i))
             .filter(|entry| self.preview.visible && entry.kind == Kind::File)
-            .map(|entry| entry.path.as_path());
-        let mut busy = self.preview.update(path, &self.engine);
+            .map(|entry| entry.path);
+        let mut busy = self.preview.update(path.as_deref(), &self.engine);
         busy |= self.report.as_mut().is_some_and(Preview::poll);
         for thumb in self.thumbnails.values_mut() {
             busy |= thumb.poll();
@@ -221,7 +221,7 @@ impl Explorer {
         let visible: Vec<_> = range
             .filter_map(|i| t.entry(i))
             .filter(|e| e.kind == Kind::File && media(&e.path))
-            .map(|e| e.path.clone())
+            .map(|e| e.path)
             .collect();
         if self.thumbnails.len() > 192 {
             self.thumbnails.retain(|p, _| visible.contains(p));
