@@ -18,6 +18,14 @@ En Windows, `ui/build.rs` recorta el relleno transparente de `ira-files.png`
 El recurso da icono al ejecutable y a la ventana del sistema (que GPUI carga
 en `WNDCLASSW.hIcon`), sin dibujar el logo dentro de la interfaz.
 
+La [integración con el Explorador](ui/README.md#integración-con-el-explorador-de-windows)
+vive en `ui/windows-integration.ps1`. Registra verbos estáticos en
+`HKCU\Software\Classes` para carpetas, unidades y fondo. La apertura predeterminada
+modifica solo `Directory`, `Drive` y el comando de `Win+E`. El script guarda los
+valores previos con su tipo y los restaura si la entrada sigue bajo su control.
+Las rutas entre comillas llevan un sufijo `\.` para que la barra final de
+una raíz no escape la comilla de cierre. IraFiles recibe la ruta con `args_os`.
+
 Cada pestaña conserva un listado Arc, historial y selección por índices
 de la vista filtrada. `Entry` y `ScanEntry` exponen `modified`, `created`
 y `attributes` extraídos directamente de `NtQueryDirectoryFile` en Windows

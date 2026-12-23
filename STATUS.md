@@ -1,10 +1,29 @@
-# IraFiles · 21 de diciembre de 2026
+# IraFiles · 23 de diciembre de 2026
 
 Motor de Windows y aplicación GPUI independiente. Consultar Git para la revisión y cambios
 locales. Contratos en [arquitectura](ARCHITECTURE.md) y series reproducibles
 en [benchmarks](benchmarks/README.md).
 
 ## Estado
+
+- Integración con Windows activa para la cuenta actual. El instalador
+  `ui/windows-integration.ps1` actualizó `%LOCALAPPDATA%\Programs\IraFiles\IraFiles.exe`
+  y registró **Abrir en IraFiles** para carpetas, unidades y fondo en
+  **Mostrar más opciones**. `EnableDefault` asoció la apertura de carpetas
+  y unidades y registró el comando de `Win+E`. `DisableDefault` restaura
+  las asociaciones previas y `RemoveIntegration` también retira el menú.
+- En Windows 11 compilación 26300, `ui/tests/windows-integration.ps1 -VerifyRollback`
+  abrió una carpeta con espacios y Unicode mediante tres verbos del Shell,
+  abrió `C:\` y ejecutó `OpenNewWindow` con el perfil como destino. Probó
+  retirada y reactivación y conservó valores previos expandibles y cambios
+  posteriores de terceros. La pulsación automatizada de `Win+E` no abrió un
+  proceso observable. No había una ruta UNC accesible para el ensayo.
+- **Mostrar en carpeta** devolvió `E_ABORT` con la apertura predeterminada
+  activa y volvió a funcionar tras desactivarla. También falló al asignar
+  el verbo predeterminado a IraFiles o sustituir el comando de `Folder`.
+  Queda validar `Win+E` con el teclado en una sesión interactiva y probar una
+  ruta UNC con `-NetworkFolder`. El menú principal de Windows 11 queda
+  pendiente de una extensión con identidad de paquete.
 
 - Ejecutable Windows GUI listo en `ui\target\release\irafiles-ui.exe`
   (`#![windows_subsystem = "windows"]`, x64, solo DLL del sistema y

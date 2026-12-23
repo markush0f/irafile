@@ -82,6 +82,43 @@ El ejecutable admite una ruta inicial y restaura la sesión al abrir sin
 argumentos. Si aún no hay sesión, usa la carpeta de trabajo. El parámetro
 -Folder tiene prioridad.
 
+### Integración con el Explorador de Windows
+
+Desde la raíz, ejecuta en PowerShell con tu cuenta habitual.
+
+```powershell
+.\ui\build.ps1
+.\ui\windows-integration.ps1 -Action Install
+.\ui\windows-integration.ps1 -Action EnableDefault
+.\ui\windows-integration.ps1 -Action Status
+```
+
+`Install` actualiza `%LOCALAPPDATA%\Programs\IraFiles\IraFiles.exe` y añade
+**Abrir en IraFiles** al clic derecho de carpetas, unidades y fondo de una
+carpeta. En Windows 11 está en **Mostrar más opciones**. Cierra las ventanas de
+IraFiles antes de actualizar la instalación.
+
+`EnableDefault` activa la apertura de carpetas y unidades con IraFiles.
+También registra el comando de `Win+E` para abrir la carpeta de tu perfil.
+Windows puede ignorar esa asociación al pulsar el atajo. Los cuadros **Abrir**
+y **Guardar** y las carpetas virtuales siguen gestionados por Windows.
+**Mostrar en carpeta** puede fallar cuando una aplicación pide al Explorador
+seleccionar un archivo mediante `SHOpenFolderAndSelectItems`. En Windows 11
+compilación 26300, la llamada devolvió `E_ABORT` con IraFiles predeterminado
+y funcionó tras ejecutar `DisableDefault`.
+
+```powershell
+.\ui\windows-integration.ps1 -Action DisableDefault
+.\ui\windows-integration.ps1 -Action RemoveIntegration
+```
+
+`DisableDefault` conserva el menú y restaura los valores anteriores de
+apertura. `RemoveIntegration` retira también el menú y conserva la instalación
+y la sesión. Tras activar la integración, `ui\tests\windows-integration.ps1`
+comprueba la apertura mediante el Shell. Su opción `-VerifyRollback` retira
+las asociaciones y las reactiva al terminar. `-NetworkFolder` permite probar
+una carpeta UNC accesible.
+
 En una consola de desarrollo x64 también se puede usar Cargo directamente.
 
 ```powershell
